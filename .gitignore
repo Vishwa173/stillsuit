@@ -13,3 +13,6 @@ eval/.venv/
 *.jsonl.zst
 lab/sinkhole/ca/
 .env
+
+# Local notes (not tracked)
+/docs/
