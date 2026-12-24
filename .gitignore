@@ -1,0 +1,15 @@
+bin/
+# generated from the kernel, ~3.5 MB; recreate with `make vmlinux`
+internal/trace/bpf/vmlinux.h
+# bpf2go output (regenerate with `make generate`)
+internal/trace/tracer_*_bpfel.*
+# never commit real malware samples, run data or credentials
+samples/
+*.tgz
+*.whl
+eval/data/
+eval/.venv/
+*.db
+*.jsonl.zst
+lab/sinkhole/ca/
+.env

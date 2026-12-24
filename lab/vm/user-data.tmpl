@@ -1,0 +1,27 @@
+#cloud-config
+# First-boot setup for the lab VM (guide §16 steps 1-3). create.sh fills in @SSH_KEY@.
+hostname: stillsuit-lab
+users:
+  - name: lab
+    groups: [wheel]
+    sudo: "ALL=(ALL) NOPASSWD:ALL"   # fine: the VM is the boundary and holds no secrets
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys: ["@SSH_KEY@"]
+ssh_pwauth: false
+disable_root: true
+package_upgrade: true
+packages: [podman, clang, llvm, libbpf-devel, bpftool, make, jq, sqlite, golang, python3, git,
+           rsync, nftables, bind-utils, curl, wget, tar, zstd]
+write_files:
+  - path: /etc/nftables/labguard.nft
+    permissions: "0644"
+    content: |
+@LABGUARD@
+runcmd:
+  - echo 'include "/etc/nftables/labguard.nft"' >> /etc/sysconfig/nftables.conf
+  - systemctl enable --now nftables
+  - systemctl enable podman-restart.service
+  - mkdir -p /var/lib/stillsuit
+  - touch /var/lib/cloud/instance/lab-ready
+power_state: {mode: reboot, condition: true}   # boot into the upgraded kernel

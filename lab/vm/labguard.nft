@@ -1,0 +1,22 @@
+# Lab VM egress guard (guide §16 step 2). Loaded by nftables.service inside the VM.
+# The VM may reach the internet, but not the laptop (192.168.122.1) or any LAN.
+table inet labguard {
+  set private4 {
+    type ipv4_addr; flags interval
+    elements = { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 }
+  }
+  chain output {
+    type filter hook output priority 0; policy accept;
+    ct state established,related accept                 # replies to the laptop's SSH session
+    ip daddr 192.168.122.1 udp dport { 53, 67 } accept   # libvirt DNS + DHCP renewals
+    ip daddr 192.168.122.1 tcp dport 53 accept
+    ip daddr @private4 oifname != "podman*" drop
+    ip6 daddr { fc00::/7, fe80::/10 } oifname != "podman*" drop
+  }
+  chain forward {                                        # same rule for container traffic
+    type filter hook forward priority 0; policy accept;
+    ip daddr 192.168.122.1 meta l4proto { tcp, udp } th dport 53 accept   # build/uplink containers' DNS
+    ip daddr @private4 oifname != "podman*" drop
+    ip6 daddr { fc00::/7, fe80::/10 } oifname != "podman*" drop
+  }
+}

@@ -1,0 +1,34 @@
+.PHONY: all vmlinux generate build test lint clean
+
+all: generate build
+
+# Regenerate vmlinux.h from the running kernel's BTF (do this inside the lab VM too).
+vmlinux:
+	bpftool btf dump file /sys/kernel/btf/vmlinux format c > internal/trace/bpf/vmlinux.h
+
+generate:
+	go generate ./internal/trace/...
+
+build:
+	go build -o bin/stillsuit ./cmd/stillsuit
+
+test:
+	go test ./...
+
+lint:
+	go vet ./...
+	staticcheck ./...
+
+clean:
+	rm -rf bin internal/trace/tracer_*_bpfel.*
+
+# ---- lab VM (guide §16). Samples and live scans only ever run inside it.
+LAB = lab@$(shell lab/vm/ip.sh)
+LABSSH = ssh -i ~/.ssh/stillsuit_lab -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new
+
+.PHONY: lab-vm lab-sync lab-ssh lab-up lab-check
+lab-vm:      ; lab/vm/create.sh
+lab-sync:    ; rsync -a --delete -e "$(LABSSH)" --exclude .git --exclude eval/.venv --exclude bin ./ $(LAB):stillsuit/
+lab-ssh:     ; $(LABSSH) $(LAB)
+lab-up:    lab-sync ; $(LABSSH) $(LAB) 'cd stillsuit && sudo lab/up.sh'
+lab-check: lab-sync ; $(LABSSH) $(LAB) 'cd stillsuit && sudo lab/check.sh'

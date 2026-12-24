@@ -1,0 +1,2 @@
+# Credential and config paths a package should never read (guide §19.4, §22).
+paths: []
