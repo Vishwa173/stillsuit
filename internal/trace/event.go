@@ -10,6 +10,7 @@ const (
 	EvExec    = 1
 	EvOpen    = 2
 	EvConnect = 3
+	EvExecRet = 4 // exit of execve/execveat; Ret is its return value
 )
 
 // AtFDCWD is the dirfd value meaning "relative to the current directory".
@@ -19,7 +20,7 @@ const AtFDCWD = -100
 type Event struct {
 	TS     uint64 `json:"ts"` // ns since boot (bpf_ktime_get_ns)
 	Cgroup uint64 `json:"cgroup"`
-	Type   string `json:"type"` // exec | open | connect
+	Type   string `json:"type"` // exec | exec_ret | open | connect
 	PID    uint32 `json:"pid"`
 	PPID   uint32 `json:"ppid"`
 	UID    uint32 `json:"uid"`
@@ -32,6 +33,8 @@ type Event struct {
 
 	Addr string `json:"addr,omitempty"` // connect
 	Port uint16 `json:"port,omitempty"`
+
+	Ret *int32 `json:"ret,omitempty"` // exec_ret: 0 = success, else -errno
 }
 
 // cstr turns a NUL-terminated C char array (bpf2go makes these [N]int8) into a string.
@@ -60,6 +63,9 @@ func decode(r *tracerEvent) Event {
 		if r.Dfd != AtFDCWD {
 			e.DFD, e.Flags = r.Dfd, r.Flags
 		}
+	case EvExecRet:
+		ret := r.Flags
+		e.Type, e.Ret = "exec_ret", &ret
 	case EvOpen:
 		e.Type, e.Path, e.Flags, e.DFD = "open", cstr(r.Path[:]), r.Flags, r.Dfd
 	case EvConnect:

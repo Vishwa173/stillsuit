@@ -9,8 +9,12 @@ python -m venv /work/venv && . /work/venv/bin/activate
 timeout 180 pip install -v --report /work/report.json "$TARGET"
 echo "stillsuit: install exit $?"
 
+echo "stillsuit: package $(python -c "import json; print(' '.join(i['metadata']['name'] for i in json.load(open('/work/report.json')).get('install', []) if i.get('requested')))" 2>/dev/null)"
+mods=$(python /opt/lab/pymods.py /work/report.json)
+echo "stillsuit: modules $mods"
+
 /bin/true stillsuit-phase import
-for m in $(python /opt/lab/pymods.py /work/report.json); do
+for m in $mods; do
   timeout 60 python -c "import $m"
   echo "stillsuit: import $m exit $?"
 done

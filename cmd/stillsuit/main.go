@@ -17,7 +17,10 @@ commands:
   eval     run the evaluation datasets
   serve    start the dashboard
   honey    plant honeytokens / match them in sinkhole logs (used by lab/run.sh)
-  trace    print tracer events for given cgroup IDs (debugging; needs root)`
+  trace    print tracer events for given cgroup IDs (debugging; needs root)
+  tracerd  the VM-wide tracer daemon (systemd: stillsuit-tracerd)
+  tracectl talk to tracerd: watch ID FILE | unwatch ID | status
+  profile  build a run's behaviour profile; -compare two runs`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -25,6 +28,12 @@ func main() {
 		os.Exit(2)
 	}
 	switch os.Args[1] {
+	case "tracerd", "tracectl", "profile":
+		cmd := map[string]func([]string) error{"tracerd": tracerdCmd, "tracectl": tracectlCmd, "profile": profileCmd}[os.Args[1]]
+		if err := cmd(os.Args[2:]); err != nil {
+			fmt.Fprintf(os.Stderr, "stillsuit %s: %v\n", os.Args[1], err)
+			os.Exit(1)
+		}
 	case "trace":
 		if err := traceCmd(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "stillsuit trace:", err)

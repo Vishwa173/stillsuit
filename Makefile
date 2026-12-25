@@ -30,6 +30,6 @@ LABSSH = ssh -i ~/.ssh/stillsuit_lab -o IdentitiesOnly=yes -o StrictHostKeyCheck
 lab-vm:      ; lab/vm/create.sh
 lab-sync:    ; rsync -a --delete -e "$(LABSSH)" --exclude .git --exclude eval/.venv --exclude bin ./ $(LAB):stillsuit/
 lab-ssh:     ; $(LABSSH) $(LAB)
-lab-build: lab-sync ; $(LABSSH) $(LAB) 'cd stillsuit && go build -o bin/stillsuit ./cmd/stillsuit'
+lab-build: lab-sync ; $(LABSSH) $(LAB) 'cd stillsuit && go build -o bin/stillsuit ./cmd/stillsuit && sudo lab/tracerd.sh'
 lab-up:    lab-build ; $(LABSSH) $(LAB) 'cd stillsuit && sudo lab/up.sh'
 lab-check: lab-build ; $(LABSSH) $(LAB) 'cd stillsuit && sudo lab/check.sh'

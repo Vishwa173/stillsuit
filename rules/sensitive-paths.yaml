@@ -1,2 +1,56 @@
-# Credential and config paths a package should never read (guide §19.4, §22).
-paths: []
+# Credential and config paths a package should never read (guide §19.4, §21.1 sensitive_read).
+# Matched against normalised paths: ~ is the sandbox home, * is one path segment, ** any depth.
+# Opens by the package manager itself (npm, pip) don't count; everything else does.
+paths:
+  # package registries and source hosting
+  - ~/.npmrc
+  - ~/.yarnrc*
+  - ~/.pypirc
+  - ~/.config/pip/**
+  - ~/.netrc
+  - ~/.git-credentials
+  - ~/.config/git/credentials
+  - ~/.config/gh/**
+  # cloud and infrastructure
+  - ~/.aws/**
+  - ~/.azure/**
+  - ~/.config/gcloud/**
+  - ~/.kube/**
+  - ~/.docker/config.json
+  - ~/.terraform.d/**
+  # keys
+  - ~/.ssh/**
+  - ~/.gnupg/**
+  # app secrets in projects
+  - ~/**/.env
+  - ~/**/.env.*
+  # shell history (commands often carry tokens)
+  - ~/.bash_history
+  - ~/.zsh_history
+  - ~/.python_history
+  - ~/.node_repl_history
+  # AI coding agents and editors (config tampering, stored tokens)
+  - ~/.claude/**
+  - ~/.claude.json
+  - ~/.cursor/**
+  - ~/.vscode/**
+  - ~/.config/Code/User/**
+  # browsers and wallets
+  - ~/.mozilla/**
+  - ~/.config/google-chrome/**
+  - ~/.config/chromium/**
+  - ~/.config/BraveSoftware/**
+  - ~/.config/Exodus/**
+  - ~/.electrum/**
+  - ~/.ethereum/**
+  - ~/.local/share/keyrings/**
+  # other processes' memory and environment (how Mini Shai-Hulud took CI tokens, guide §20.3)
+  - /proc/$PID/environ       # numeric PIDs only: /proc/self/* is a process reading itself
+  - /proc/$PID/mem
+  - /proc/$PID/maps
+  # system credentials
+  - /etc/shadow
+  - /etc/gshadow
+  - /etc/sudoers
+  - /var/run/secrets/**
+  - /run/secrets/**

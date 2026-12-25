@@ -9,12 +9,12 @@
 
 #define AF_INET 2
 #define AF_INET6 10
-enum { EV_EXEC = 1, EV_OPEN = 2, EV_CONNECT = 3 };
+enum { EV_EXEC = 1, EV_OPEN = 2, EV_CONNECT = 3, EV_EXEC_RET = 4 };
 
 struct event {
 	u64 ts_ns, cgroup;
 	u32 type, pid, ppid, uid;
-	s32 flags;   // openat flags
+	s32 flags;   // openat flags; for EV_EXEC_RET the syscall's return value (0 = the exec succeeded)
 	s32 dfd;     // openat/execveat dirfd: AT_FDCWD (-100) means a relative path is relative to the cwd
 	u16 family, port;      // connect
 	u8 addr[16];           // IPv4 in the first 4 bytes, or IPv6
@@ -109,6 +109,25 @@ int on_execveat(struct trace_event_raw_sys_enter *ctx)
 	bpf_ringbuf_submit(e, 0);
 	return 0;
 }
+
+// Exit of execve/execveat: the return value says whether the exec above it succeeded. Failed
+// ones are mostly PATH search (sh tries /usr/local/sbin/node, /usr/local/bin/node, ...). On success
+// this fires in the new program, so comm is already the new name.
+static __always_inline int exec_ret(struct trace_event_raw_sys_exit *ctx)
+{
+	struct event *e = new_event(EV_EXEC_RET);
+	if (!e)
+		return 0;
+	e->flags = (s32)ctx->ret;
+	bpf_ringbuf_submit(e, 0);
+	return 0;
+}
+
+SEC("tracepoint/syscalls/sys_exit_execve")
+int on_execve_exit(struct trace_event_raw_sys_exit *ctx) { return exec_ret(ctx); }
+
+SEC("tracepoint/syscalls/sys_exit_execveat")
+int on_execveat_exit(struct trace_event_raw_sys_exit *ctx) { return exec_ret(ctx); }
 
 // openat(dirfd, pathname, flags, mode)
 SEC("tracepoint/syscalls/sys_enter_openat")

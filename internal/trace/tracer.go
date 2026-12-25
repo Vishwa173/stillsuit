@@ -40,6 +40,8 @@ func New() (*Tracer, error) {
 	}{
 		{"sys_enter_execve", t.objs.OnExecve},
 		{"sys_enter_execveat", t.objs.OnExecveat},
+		{"sys_exit_execve", t.objs.OnExecveExit},
+		{"sys_exit_execveat", t.objs.OnExecveatExit},
 		{"sys_enter_openat", t.objs.OnOpenat},
 		{"sys_enter_connect", t.objs.OnConnect},
 	} {

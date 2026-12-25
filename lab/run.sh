@@ -6,7 +6,8 @@
 #   output.log   what the analysis printed         meta.json    run facts
 #   home/        the honeytoken home after the run  honey.json   planted secrets (+ honey.env)
 #   net-http.jsonl / net-dns.log  this run's sinkhole traffic   honey-hits.json  matcher output
-#   events.jsonl  eBPF events (exec/open/connect) for the run's cgroup   trace.log  tracer summary (drops)
+#   events.jsonl  eBPF events for the run's cgroup (from tracerd)   trace.log  tracerd's unwatch reply (drops)
+#   profile.json  normalised behaviour profile (§21)
 set -euo pipefail
 stillsuit=$(dirname "$0")/../bin/stillsuit           # make lab-build
 S=/var/lib/stillsuit
@@ -54,9 +55,9 @@ podman run -d --name "$name" \
   -e NPM_CONFIG_USERCONFIG=/opt/lab/npmrc -e PIP_CONFIG_FILE=/opt/lab/pip.conf \
   -e TARGET="$target" \
   "${args[@]}" "$image" sleep infinity >/dev/null
-tracer=
+cgid=
 cleanup() {
-  [ -n "$tracer" ] && kill -TERM "$tracer" 2>/dev/null && wait "$tracer" 2>/dev/null
+  [ -n "$cgid" ] && "$stillsuit" tracectl unwatch "$cgid" >/dev/null 2>&1
   podman rm -f -t 0 "$name" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -65,15 +66,12 @@ trap cleanup EXIT
 # the same .../libpod-<id>.scope/container cgroup as init (checked Dec 25), so an exact ID match works.
 pid=$(podman inspect -f '{{.State.Pid}}' "$name")
 cg=$(sed -n 's/^0:://p' /proc/$pid/cgroup)
-cgid=$(stat -c %i "/sys/fs/cgroup$cg")
+cgroup_id=$(stat -c %i "/sys/fs/cgroup$cg")
 ip=$(podman inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$name")
 
-# attach the tracer to this cgroup before the analysis starts, so the first exec is seen (§19.2)
-"$stillsuit" trace -cgroup "$cgid" -ready "$dir/.traced" >"$dir/events.jsonl" 2>"$dir/trace.log" &
-tracer=$!
-for _ in $(seq 100); do [ -e "$dir/.traced" ] && break; kill -0 $tracer 2>/dev/null || break; sleep 0.05; done
-[ -e "$dir/.traced" ] || { echo "tracer failed to start:" >&2; cat "$dir/trace.log" >&2; exit 1; }
-rm -f "$dir/.traced"
+# register with the VM-wide tracer before the analysis starts, so the first exec is seen (§19.2, §20.2)
+"$stillsuit" tracectl watch "$cgroup_id" "$dir/events.jsonl" >/dev/null
+cgid=$cgroup_id
 
 start=$(date +%s%N)
 set +e
@@ -82,8 +80,9 @@ rc=$?
 set -e
 ms=$(( ($(date +%s%N) - start) / 1000000 ))
 
-kill -TERM $tracer; wait $tracer 2>/dev/null || true; tracer=
-dropped=$(sed -n 's/.*dropped \([0-9]*\).*/\1/p' "$dir/trace.log")
+"$stillsuit" tracectl unwatch "$cgid" >"$dir/trace.log"   # drains the ring buffer first
+cgid=
+dropped=$(sed -n 's/.*dropped=\([0-9]*\).*/\1/p' "$dir/trace.log")
 
 # this run's slice of the sinkhole logs (by container IP), then look for the planted secrets in it
 sleep 1
@@ -94,7 +93,8 @@ hits=$(grep -c '"kind"' "$dir/honey-hits.json" || true)
 
 cat >"$dir/meta.json" <<JSON
 {"id":"$id","ecosystem":"$eco","target":"$target","variant":"$variant","hostname":"$host","image":"$image",
- "container_pid":$pid,"cgroup":"$cg","cgroup_id":$cgid,"ip":"$ip",
+ "container_pid":$pid,"cgroup":"$cg","cgroup_id":$cgroup_id,"ip":"$ip",
  "exit":$rc,"ms":$ms,"http_requests":$(wc -l <"$dir/net-http.jsonl"),"dns_queries":$(grep -c query "$dir/net-dns.log" || true),"honey_hits":$hits,"events":$(wc -l <"$dir/events.jsonl"),"dropped":${dropped:-null}}
 JSON
+"$stillsuit" profile -q -sensitive "$(dirname "$0")/../rules/sensitive-paths.yaml" "$dir"
 echo "$dir (exit $rc, ${ms}ms, events $(wc -l <"$dir/events.jsonl"), dropped ${dropped:-?}, honeytoken hits: $hits)"

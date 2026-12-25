@@ -89,4 +89,14 @@ check(m["dropped"] == 0, f"dropped {m['dropped']}")
 PY
 )
 while read -r line; do case $line in PASS*) ok "${line#PASS }";; *) bad "${line#FAIL }";; esac; done <<<"$res"
+echo "--- day 4 / week-2 gate: tracerd, profiles, determinism (§20.2, §21)"
+systemctl is-active -q stillsuit-tracerd && ok "stillsuit-tracerd running" || bad "stillsuit-tracerd not running"
+p=$(python3 -c "import json,sys;print(' | '.join(sum(json.load(open(sys.argv[1]))['features'].values(), [])))" "$d/profile.json")
+for want in "install /usr/bin/sh -c node beacon.js" "install ~/.npmrc" "install sinkhole:443" \
+            "POST collector.stillsuit-test.example/upload" "npm_token -> http (base64)"; do
+  grep -qF "$want" <<<"$p" && ok "beacon profile has: $want" || bad "beacon profile lacks: $want"
+done
+while read -r line; do case $line in PASS*) ok "${line#PASS  }";; FAIL*) bad "${line#FAIL  }";; *) echo "$line";; esac; done < <(
+  "$(dirname "$0")/determinism.sh" -j 3 npm:@stillsuit-fixtures/beacon@1.0.0 pypi:stillsuit-fixture-beacon==1.0.0 \
+    npm:esbuild@0.24.2 pypi:pyyaml==6.0.2 2>&1)
 [ $fail = 0 ] && echo "ALL CHECKS PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

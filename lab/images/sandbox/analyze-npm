@@ -13,6 +13,7 @@ echo "stillsuit: install exit $?"
 PKG_NAME=$(node -p "Object.keys(require('./package.json').dependencies||{})[0]||''")
 [ -n "$PKG_NAME" ] || { echo "stillsuit: nothing installed"; /bin/true stillsuit-phase done; exit 0; }
 export PKG_NAME
+echo "stillsuit: package $PKG_NAME"
 
 /bin/true stillsuit-phase import
 timeout 60 node -e '

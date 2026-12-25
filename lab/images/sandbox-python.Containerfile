@@ -4,7 +4,10 @@ FROM docker.io/library/python:3.12-slim-bookworm
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git gcc libc6-dev \
  && rm -rf /var/lib/apt/lists/* \
- && useradd -u 1000 -m -s /bin/bash dev
+ && useradd -u 1000 -m -s /bin/bash dev \
+ && python -m compileall -q -j 0 /usr/local/lib/python3.12 || true
+# ^ the slim image ships without stdlib .pyc files; a real install has them. Without them every
+#   import tries (and, on the read-only rootfs, fails) to write __pycache__, which is noise.
 COPY sandbox/pip.conf sandbox/analyze-pypi sandbox/pymods.py /opt/lab/
 # lab CA (TLS interception, §10.2). Build with: --build-context labca=/var/lib/stillsuit/ca (ca.pem only is copied)
 COPY --from=labca ca.pem /usr/local/share/ca-certificates/stillsuit-lab.crt

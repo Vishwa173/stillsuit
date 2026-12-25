@@ -1,0 +1,15 @@
+# The one eBPF tracer for the lab VM (guide §20.2). Sandbox runs register their cgroup with it
+# over /run/stillsuit/tracer.sock (root only). Installed by lab/tracerd.sh.
+[Unit]
+Description=Stillsuit eBPF tracer
+After=local-fs.target
+
+[Service]
+ExecStart=/usr/local/bin/stillsuit tracerd -sock /run/stillsuit/tracer.sock
+RuntimeDirectory=stillsuit
+RuntimeDirectoryMode=0700
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target
