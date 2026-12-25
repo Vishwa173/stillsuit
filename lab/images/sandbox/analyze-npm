@@ -1,0 +1,31 @@
+#!/bin/sh
+# Inside the sandbox (guide §19.3). TARGET: name@version, or a tarball path mounted read-only under /in.
+# Phase markers are execs of /bin/true with a recognisable argument, so the tracer can split phases.
+set -u
+: "${TARGET:?TARGET not set}"
+mkdir -p /work/app && cd /work/app && npm init -y >/dev/null
+
+/bin/true stillsuit-phase install
+timeout 180 npm install --foreground-scripts --no-audit --no-fund "$TARGET"
+echo "stillsuit: install exit $?"
+
+# the one direct dependency is the package under test (works for tarballs and scoped names)
+PKG_NAME=$(node -p "Object.keys(require('./package.json').dependencies||{})[0]||''")
+[ -n "$PKG_NAME" ] || { echo "stillsuit: nothing installed"; /bin/true stillsuit-phase done; exit 0; }
+export PKG_NAME
+
+/bin/true stillsuit-phase import
+timeout 60 node -e '
+const p = process.env.PKG_NAME;
+try { require(p) } catch (e) {
+  if (e.code !== "ERR_REQUIRE_ESM" && e.code !== "ERR_PACKAGE_PATH_NOT_EXPORTED") console.error("require:", e.message);
+  import(p).catch(e => console.error("import:", e.message));
+}'
+echo "stillsuit: import exit $?"
+
+/bin/true stillsuit-phase bins
+for b in $(node -p "const b=require(process.env.PKG_NAME+'/package.json').bin; typeof b==='string' ? process.env.PKG_NAME.split('/').pop() : Object.keys(b||{}).join(' ')" 2>/dev/null); do
+  timeout 20 npx --no-install "$b" --help >/dev/null 2>&1
+done
+
+/bin/true stillsuit-phase done

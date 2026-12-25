@@ -25,4 +25,17 @@ $RUN docker.io/library/python:3.12-alpine sh -c \
   && ok "pip install via devpi" || bad "pip install via devpi"
 grep -q 'registry.lab' /var/lib/stillsuit/sinkhole/dns.log && ok "sandbox DNS lookups in sinkhole log" || bad "nothing in sinkhole dns.log"
 
+echo "--- hardened sandbox (§19.2-19.3): toy fixtures, published by lab/publish-fixtures.sh"
+SB="podman run --rm --network sandnet --dns 10.89.50.53 --user 1000:1000 --cap-drop=ALL --security-opt no-new-privileges --read-only --tmpfs /tmp"
+out=$($SB stillsuit/sandbox-node:22 sh -c 'touch /usr/x 2>/dev/null && echo RW; curl -s -m 5 http://1.1.1.1 >/dev/null && echo ESCAPED; id -u; grep CapEff /proc/self/status')
+grep -q RW <<<"$out" && bad "sandbox rootfs writable" || ok "sandbox rootfs read-only"
+grep -q ESCAPED <<<"$out" && bad "sandbox reached 1.1.1.1" || ok "sandbox has no direct egress"
+grep -qx 1000 <<<"$out" && grep -q 'CapEff:.0000000000000000' <<<"$out" && ok "sandbox runs as uid 1000 with no capabilities" || bad "sandbox user/caps: $out"
+for t in "npm @stillsuit-fixtures/hello-postinstall@1.0.0|hello from postinstall|hello from require" \
+         "pypi stillsuit-fixture-hello==1.0.0|hello from setup.py|hello from import"; do
+  IFS='|' read -r spec a b <<<"$t"
+  d=$("$(dirname "$0")/run.sh" $spec | cut -d' ' -f1)
+  grep -q "$a" "$d/output.log" && grep -q "$b" "$d/output.log" && ok "run.sh $spec: install + import captured" || bad "run.sh $spec (see $d)"
+done
+
 [ $fail = 0 ] && echo "ALL CHECKS PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

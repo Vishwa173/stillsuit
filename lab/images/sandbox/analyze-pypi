@@ -1,0 +1,20 @@
+#!/bin/sh
+# Inside the sandbox (guide §19.3), Python flavour. TARGET: name==version, or an sdist/wheel path under /in.
+set -u
+: "${TARGET:?TARGET not set}"
+python -m venv /work/venv && . /work/venv/bin/activate
+
+/bin/true stillsuit-phase install
+# -v so setup.py output is shown; --report says which distribution was requested
+timeout 180 pip install -v --report /work/report.json "$TARGET"
+echo "stillsuit: install exit $?"
+
+/bin/true stillsuit-phase import
+for m in $(python /opt/lab/pymods.py /work/report.json); do
+  timeout 60 python -c "import $m"
+  echo "stillsuit: import $m exit $?"
+done
+# a fresh interpreter runs any newly installed .pth file
+timeout 30 python -c pass
+
+/bin/true stillsuit-phase done

@@ -1,0 +1,10 @@
+{
+  "name": "@stillsuit-fixtures/hello-postinstall",
+  "version": "1.0.0",
+  "description": "Harmless toy: prints from postinstall and on require. Published only to the lab Verdaccio.",
+  "main": "index.js",
+  "scripts": {
+    "postinstall": "node -e \"console.log('hello from postinstall')\""
+  },
+  "license": "MIT"
+}

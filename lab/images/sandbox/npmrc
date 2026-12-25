@@ -1,0 +1,5 @@
+# npm reads this via NPM_CONFIG_USERCONFIG, never ~/.npmrc (that one is a honeytoken, §19.2).
+registry=http://registry.lab:4873/
+audit=false
+fund=false
+update-notifier=false
