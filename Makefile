@@ -26,9 +26,10 @@ clean:
 LAB = lab@$(shell lab/vm/ip.sh)
 LABSSH = ssh -i ~/.ssh/stillsuit_lab -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new
 
-.PHONY: lab-vm lab-sync lab-ssh lab-up lab-check
+.PHONY: lab-vm lab-sync lab-build lab-ssh lab-up lab-check
 lab-vm:      ; lab/vm/create.sh
 lab-sync:    ; rsync -a --delete -e "$(LABSSH)" --exclude .git --exclude eval/.venv --exclude bin ./ $(LAB):stillsuit/
 lab-ssh:     ; $(LABSSH) $(LAB)
-lab-up:    lab-sync ; $(LABSSH) $(LAB) 'cd stillsuit && sudo lab/up.sh'
-lab-check: lab-sync ; $(LABSSH) $(LAB) 'cd stillsuit && sudo lab/check.sh'
+lab-build: lab-sync ; $(LABSSH) $(LAB) 'cd stillsuit && go build -o bin/stillsuit ./cmd/stillsuit'
+lab-up:    lab-build ; $(LABSSH) $(LAB) 'cd stillsuit && sudo lab/up.sh'
+lab-check: lab-build ; $(LABSSH) $(LAB) 'cd stillsuit && sudo lab/check.sh'

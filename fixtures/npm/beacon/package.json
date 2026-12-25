@@ -1,0 +1,9 @@
+{
+  "name": "@stillsuit-fixtures/beacon",
+  "version": "1.0.0",
+  "description": "Harmless lab fixture: imitates credential exfiltration to a .example domain, which only ever reaches the lab sinkhole. Published only to the lab Verdaccio.",
+  "scripts": {
+    "postinstall": "node beacon.js"
+  },
+  "license": "MIT"
+}

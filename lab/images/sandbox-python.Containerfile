@@ -6,6 +6,11 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && useradd -u 1000 -m -s /bin/bash dev
 COPY sandbox/pip.conf sandbox/analyze-pypi sandbox/pymods.py /opt/lab/
+# lab CA (TLS interception, §10.2). Build with: --build-context labca=/var/lib/stillsuit/ca (ca.pem only is copied)
+COPY --from=labca ca.pem /usr/local/share/ca-certificates/stillsuit-lab.crt
+RUN update-ca-certificates >/dev/null
+ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+    REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 WORKDIR /work
 USER 1000:1000
 CMD ["sleep", "infinity"]

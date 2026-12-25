@@ -6,10 +6,19 @@ cd "$(dirname "$0")"
 P="podman"
 S=/var/lib/stillsuit
 
-$P build -q -t stillsuit/sinkhole -f images/sinkhole.Containerfile images
+$P build -q -t stillsuit/sinkhole -f images/sinkhole.Containerfile sinkhole
 $P build -q -t stillsuit/devpi    -f images/devpi.Containerfile images
-$P build -q -t stillsuit/sandbox-node:22     -f images/sandbox-node.Containerfile images
-$P build -q -t stillsuit/sandbox-python:3.12 -f images/sandbox-python.Containerfile images
+
+# lab CA: made once, kept in the VM (never in the repo). The sandbox images trust it.
+mkdir -p $S/ca
+$P run --rm --entrypoint catchall -v $S/ca:/ca:Z stillsuit/sinkhole -init-ca -ca /ca
+$P build -q --build-context labca=$S/ca -t stillsuit/sandbox-node:22     -f images/sandbox-node.Containerfile images
+$P build -q --build-context labca=$S/ca -t stillsuit/sandbox-python:3.12 -f images/sandbox-python.Containerfile images
+
+# recreate a container when its image was rebuilt
+fresh() { $P container exists "$1" && [ "$($P inspect -f '{{.Image}}' "$1")" != "$($P image inspect -f '{{.Id}}' "$2")" ] && $P rm -f "$1" >/dev/null || true; }
+fresh devpi stillsuit/devpi
+fresh sinkhole stillsuit/sinkhole
 
 $P network exists sandnet || $P network create --internal --disable-dns --subnet 10.89.50.0/24 sandnet   # no route out, no podman DNS
 $P network exists uplink  || $P network create --subnet 10.89.60.0/24 uplink               # normal NAT
@@ -27,9 +36,9 @@ $P container exists verdaccio || $P run -d --restart=always --pod registry --nam
 $P container exists devpi || $P run -d --restart=always --pod registry --name devpi \
   -v $S/devpi:/data:Z stillsuit/devpi
 
-# sinkhole: sandnet only
+# sinkhole: sandnet only. NET_ADMIN is for the nftables redirect in its own network namespace.
 $P container exists sinkhole || $P run -d --restart=always --name sinkhole \
-  --network sandnet:ip=10.89.50.53 \
-  -v "$PWD/sinkhole:/conf:ro,Z" -v $S/sinkhole:/logs:Z stillsuit/sinkhole
+  --network sandnet:ip=10.89.50.53 --cap-add NET_ADMIN \
+  -v "$PWD/sinkhole:/conf:ro,Z" -v $S/sinkhole:/logs:Z -v $S/ca:/ca:ro,Z stillsuit/sinkhole
 
 $P ps --format '{{.Names}}\t{{.Status}}\t{{.Networks}}'

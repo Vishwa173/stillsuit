@@ -38,4 +38,32 @@ for t in "npm @stillsuit-fixtures/hello-postinstall@1.0.0|hello from postinstall
   grep -q "$a" "$d/output.log" && grep -q "$b" "$d/output.log" && ok "run.sh $spec: install + import captured" || bad "run.sh $spec (see $d)"
 done
 
+echo "--- sinkhole catch-all + TLS (§10.2, §19.5)"
+out=$($SB stillsuit/sandbox-node:22 sh -c '
+  curl -s -m 5 https://check-tls.example/ok && echo " TLS_OK"
+  curl -s -m 5 http://check-http.example:8081/odd-port && echo " PORT_OK"
+  node -e "require(\"https\").get(\"https://check-node.example/n\", r => console.log(\"NODE_\" + r.statusCode))"')
+grep -q TLS_OK <<<"$out" && ok "HTTPS to any name verifies against the lab CA (curl)" || bad "curl TLS: $out"
+grep -q NODE_200 <<<"$out" && ok "HTTPS verifies in node (NODE_EXTRA_CA_CERTS)" || bad "node TLS: $out"
+grep -q PORT_OK <<<"$out" && ok "non-standard port reaches the catch-all" || bad "port 8081: $out"
+sleep 1
+for n in check-tls.example check-node.example check-http.example; do
+  grep -q "\"host\":\"$n" /var/lib/stillsuit/sinkhole/http.jsonl && ok "$n logged in http.jsonl" || bad "$n not in http.jsonl"
+done
+
+echo "--- week-1 gate: honeytokens planted, exfiltration seen at the sinkhole"
+for t in "npm @stillsuit-fixtures/beacon@1.0.0|npm_token|collector.stillsuit-test.example" \
+         "pypi stillsuit-fixture-beacon==1.0.0|aws_secret_access_key|telemetry.stillsuit-test.example"; do
+  IFS='|' read -r spec tok host <<<"$t"
+  d=$("$(dirname "$0")/run.sh" $spec --ci | cut -d' ' -f1)
+  [ -s "$d/home/.npmrc" ] && [ -s "$d/home/.ssh/id_ed25519" ] && grep -q NPM_TOKEN "$d/honey.env" \
+    && ok "$spec: honeytoken home + CI env planted" || bad "$spec: honeytokens missing ($d)"
+  grep -q '"tls":true' "$d/net-http.jsonl" && grep -q "$host" "$d/net-http.jsonl" \
+    && ok "$spec: HTTPS request to $host in the run's sinkhole log" || bad "$spec: no HTTPS in $d/net-http.jsonl"
+  grep -q "$host" "$d/net-dns.log" && ok "$spec: DNS lookup of $host in the run's log" || bad "$spec: no DNS in $d/net-dns.log"
+  grep -q "\"token\": \"$tok\"" "$d/honey-hits.json" && ok "$spec: $tok exfiltration matched" || bad "$spec: no $tok hit ($d/honey-hits.json)"
+done
+d=$("$(dirname "$0")/run.sh" npm @stillsuit-fixtures/hello-postinstall@1.0.0 | cut -d' ' -f1)
+grep -q '"kind"' "$d/honey-hits.json" && bad "harmless toy produced honeytoken hits ($d)" || ok "harmless toy: no honeytoken hits"
+
 [ $fail = 0 ] && echo "ALL CHECKS PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

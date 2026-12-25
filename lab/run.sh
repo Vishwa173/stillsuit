@@ -2,8 +2,13 @@
 # Inside the lab VM: one sandbox run (guide §19.2-19.3). Stand-in for the Go runner (internal/sandbox).
 # Usage: sudo lab/run.sh npm|pypi TARGET [--ci]
 #   TARGET is name@version / name==version, or a path to a tarball/wheel (mounted read-only at /in).
-# Output: /var/lib/stillsuit/runs/<id>/{output.log,meta.json,home/}
+# Output: /var/lib/stillsuit/runs/<id>/
+#   output.log   what the analysis printed         meta.json    run facts
+#   home/        the honeytoken home after the run  honey.json   planted secrets (+ honey.env)
+#   net-http.jsonl / net-dns.log  this run's sinkhole traffic   honey-hits.json  matcher output
 set -euo pipefail
+stillsuit=$(dirname "$0")/../bin/stillsuit           # make lab-build
+S=/var/lib/stillsuit
 eco=${1:?npm|pypi}; target=${2:?TARGET}; variant=${3:-dev}; variant=${variant#--}
 case $eco in
   npm)  image=stillsuit/sandbox-node:22;     analyze=/opt/lab/analyze-npm ;;
@@ -12,9 +17,8 @@ case $eco in
 esac
 
 id=$(date -u +%Y%m%dT%H%M%SZ)-$eco-$RANDOM
-dir=/var/lib/stillsuit/runs/$id
-mkdir -p "$dir/home"
-chown 1000:1000 "$dir/home"          # honeytoken home (day 2); empty for now
+dir=$S/runs/$id
+mkdir -p "$dir"
 
 args=()
 if [ -f "$target" ]; then            # local artifact: mount it read-only
@@ -28,11 +32,15 @@ if [ "$variant" = ci ]; then         # CI variant catches CI-only payloads (§19
 else
   host=dev-laptop-07
 fi
-ca=/var/lib/stillsuit/ca/ca.pem      # lab CA for TLS interception (day 2)
-if [ -f $ca ]; then
-  args+=(-v $ca:/opt/lab/ca.pem:ro,Z -e NODE_EXTRA_CA_CERTS=/opt/lab/ca.pem -e SSL_CERT_FILE=/opt/lab/ca.pem
-         -e REQUESTS_CA_BUNDLE=/opt/lab/ca.pem -e PIP_CERT=/opt/lab/ca.pem)
-fi
+
+# fresh fake secrets for this run (§19.4); env ones (GITHUB_TOKEN, CI: NPM_TOKEN...) via --env-file
+"$stillsuit" honey plant -home "$dir/home" -run "$id" -variant "$variant" -out "$dir/honey.json" -env "$dir/honey.env"
+chown -R 1000:1000 "$dir/home"
+args+=(--env-file "$dir/honey.env")
+
+# where this run's traffic starts in the sinkhole logs
+hlog=$S/sinkhole/http.jsonl dlog=$S/sinkhole/dns.log
+hoff=$(stat -c %s $hlog 2>/dev/null || echo 0) doff=$(stat -c %s $dlog 2>/dev/null || echo 0)
 
 name=run-$id
 podman run -d --name "$name" \
@@ -52,6 +60,7 @@ trap 'podman rm -f -t 0 "$name" >/dev/null 2>&1 || true' EXIT
 pid=$(podman inspect -f '{{.State.Pid}}' "$name")
 cg=$(sed -n 's/^0:://p' /proc/$pid/cgroup)
 cgid=$(stat -c %i "/sys/fs/cgroup$cg")
+ip=$(podman inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$name")
 
 start=$(date +%s%N)
 set +e
@@ -60,9 +69,16 @@ rc=$?
 set -e
 ms=$(( ($(date +%s%N) - start) / 1000000 ))
 
+# this run's slice of the sinkhole logs (by container IP), then look for the planted secrets in it
+sleep 1
+tail -c +$((hoff + 1)) $hlog 2>/dev/null | grep -F "\"src\":\"$ip:" >"$dir/net-http.jsonl" || true
+tail -c +$((doff + 1)) $dlog 2>/dev/null | grep -E " from ${ip//./\\.}\$" >"$dir/net-dns.log" || true
+"$stillsuit" honey match -set "$dir/honey.json" -home "$dir/home" -http "$dir/net-http.jsonl" -dns "$dir/net-dns.log" >"$dir/honey-hits.json"
+hits=$(grep -c '"kind"' "$dir/honey-hits.json" || true)
+
 cat >"$dir/meta.json" <<JSON
 {"id":"$id","ecosystem":"$eco","target":"$target","variant":"$variant","hostname":"$host","image":"$image",
- "container_pid":$pid,"cgroup":"$cg","cgroup_id":$cgid,
- "exit":$rc,"ms":$ms}
+ "container_pid":$pid,"cgroup":"$cg","cgroup_id":$cgid,"ip":"$ip",
+ "exit":$rc,"ms":$ms,"http_requests":$(wc -l <"$dir/net-http.jsonl"),"dns_queries":$(grep -c query "$dir/net-dns.log" || true),"honey_hits":$hits}
 JSON
-echo "$dir (exit $rc, ${ms}ms)"
+echo "$dir (exit $rc, ${ms}ms, honeytoken hits: $hits)"

@@ -6,6 +6,10 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && groupmod -n dev node && usermod -l dev -d /home/dev -m node
 COPY sandbox/npmrc sandbox/analyze-npm /opt/lab/
+# lab CA (TLS interception, §10.2). Build with: --build-context labca=/var/lib/stillsuit/ca (ca.pem only is copied)
+COPY --from=labca ca.pem /usr/local/share/ca-certificates/stillsuit-lab.crt
+RUN update-ca-certificates >/dev/null
+ENV NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/stillsuit-lab.crt
 WORKDIR /work
 USER 1000:1000
 CMD ["sleep", "infinity"]

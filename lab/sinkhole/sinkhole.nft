@@ -1,0 +1,8 @@
+# Every TCP connection to the sinkhole, on any port, goes to the catch-all on :8000.
+# SO_ORIGINAL_DST still tells it which port the client dialled. DNS (53) is dnsmasq's.
+table ip sinkhole {
+  chain prerouting {
+    type nat hook prerouting priority dstnat;
+    tcp dport != 53 redirect to :8000
+  }
+}

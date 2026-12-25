@@ -15,7 +15,8 @@ commands:
   watch    follow registry feeds and queue new releases
   rescore  re-run scoring over stored profiles
   eval     run the evaluation datasets
-  serve    start the dashboard`
+  serve    start the dashboard
+  honey    plant honeytokens / match them in sinkhole logs (used by lab/run.sh)`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -23,6 +24,11 @@ func main() {
 		os.Exit(2)
 	}
 	switch os.Args[1] {
+	case "honey":
+		if err := honeyCmd(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "stillsuit honey:", err)
+			os.Exit(1)
+		}
 	case "scan", "diff", "watch", "rescore", "eval", "serve":
 		fmt.Fprintf(os.Stderr, "stillsuit %s: not implemented yet\n", os.Args[1])
 		os.Exit(1)
