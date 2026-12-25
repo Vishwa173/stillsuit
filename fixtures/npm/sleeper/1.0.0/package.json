@@ -1,0 +1,7 @@
+{
+  "name": "@stillsuit-fixtures/sleeper",
+  "version": "1.0.0",
+  "description": "Harmless lab fixture imitating a delayed payload. Published only to the lab Verdaccio.",
+  "main": "index.js",
+  "license": "MIT"
+}

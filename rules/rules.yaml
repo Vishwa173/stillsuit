@@ -1,2 +1,222 @@
-# Rules for the scoring engine (guide §22). Empty for now.
-rules: []
+# Scoring rules (guide §22). Edit and re-score stored diffs; no recompile needed.
+#
+# Each rule matches one source:
+#   delta     features the new version shows that its baseline never did, per env (dev/ci)
+#   absolute  new-version features that count even if the baseline had them (honeytokens, writes)
+#   static    static-diff fields (no env)
+# kind is a feature kind (exec, sensitive_read, write_outside, dns, connect, http, honey) or a static
+# field (scripts_added, obfuscated, rule_hit, ...; see internal/score/score.go). match/exclude are
+# Go regexes on the feature string, which looks like "install /usr/bin/sh -c node x.js".
+#
+# Combination rules have requires (all must fire in the same env) and/or requires_any (one must),
+# naming rules defined above them. Severity info = helper: weight 0, not reported.
+#
+# Verdict (guide §22.2): any critical hit -> malicious. Otherwise each rule adds its weight once
+# (half if no evidence was seen in every run), and score >= suspicious -> suspicious,
+# >= review (or a run dropped events) -> review, else clean. Thresholds are tuned on the dev split
+# only (§25).
+
+thresholds:
+  review: 3
+  suspicious: 8
+
+rules:
+  # ---- critical: one is enough
+  - id: HONEYTOKEN_EXFIL
+    severity: critical
+    attack: T1041
+    source: absolute
+    kind: honey
+    match: ' -> '
+    description: a planted secret left the sandbox (raw, base64 or hex)
+
+  # ---- high
+  - id: SENSITIVE_READ_NEW
+    severity: high
+    weight: 6
+    attack: T1552.001
+    source: delta
+    kind: sensitive_read
+    exclude: ' /proc/'
+    description: newly reads credential or config files
+
+  - id: PROC_MEM_READ
+    severity: high
+    weight: 6
+    attack: T1003
+    source: delta
+    kind: sensitive_read
+    match: ' /proc/\$PID/(mem|environ|maps)'
+    description: reads another process's memory or environment
+
+  # weight 8 (guide: 6) so persistence alone reaches suspicious: a PyPI setup.py always runs, so
+  # there's no "install script added" signal to stack with it as there is on npm
+  - id: PERSISTENCE_WRITE
+    severity: high
+    weight: 8
+    attack: T1546
+    source: absolute
+    kind: [write_outside, honey]
+    match: '^decoy |~/\.(bashrc|bash_profile|profile|zshrc|zprofile|config/(autostart|systemd|fish)|vscode|cursor|claude|claude\.json|config/Code|gitconfig)|^\S+ /etc/(cron|systemd|profile|rc)|\.git/hooks/|\.github/workflows/'
+    description: writes shell start-up, editor, AI-agent, systemd, cron, git-hook or workflow files
+
+  - id: NEW_RUNTIME_DOWNLOAD
+    severity: high
+    weight: 5
+    attack: T1105
+    source: delta
+    kind: exec
+    match: '^\S+ (\S+ )?(~/|/tmp/|/dev/shm/|/var/tmp/)'
+    exclude: '^\S+ (\S+ )?(~/\.npm/|/tmp/pip-)'
+    description: runs a program or script from home or a temp dir (fetched or written during install)
+
+  # ---- medium
+  - id: RAW_IP_CONNECT
+    severity: medium
+    weight: 4
+    attack: T1071
+    source: delta
+    kind: connect
+    match: '^\S+ ((\d{1,3}\.){3}\d{1,3}|[0-9a-f:]*:[0-9a-f:]+):\d+$'
+    exclude: '^\S+ (127\.|0\.0\.0\.0|::1:)'
+    description: connects to a hard-coded IP address (every looked-up name resolves to the sinkhole)
+
+  - id: NEW_DOMAIN
+    severity: medium
+    weight: 3
+    attack: T1071.001
+    source: delta
+    kind: dns
+    exclude: '^(registry\.lab|(.*\.)?github\.com|(.*\.)?githubusercontent\.com|nodejs\.org|(.*\.)?pypi\.org|files\.pythonhosted\.org)$'
+    description: looks up a domain the previous versions never did
+
+  - id: NEW_EXEC_SHELLOUT
+    severity: medium
+    weight: 3
+    attack: T1059
+    source: delta
+    kind: exec
+    match: '^\S+ /usr/(local/)?bin/(sh|bash|dash|zsh|curl|wget|nc|ncat|socat|python[0-9.]*|perl|base64)( |$)'
+    description: newly runs a shell, downloader or interpreter
+
+  # ---- helpers for combinations (info: no weight, not reported)
+  - id: CRED_READ
+    severity: info
+    source: delta
+    kind: sensitive_read
+    description: any new sensitive read
+  - id: NET_HTTP
+    severity: info
+    source: delta
+    kind: http
+    description: new HTTP(S) request
+  - id: NET_CONNECT
+    severity: info
+    source: delta
+    kind: connect
+    match: ' (sinkhole:\d+|(\d{1,3}\.){3}\d{1,3}:\d+)$'
+    description: new outbound connection
+
+  - id: CRED_READ_THEN_NET
+    severity: critical
+    attack: T1552.001
+    requires: [CRED_READ]
+    requires_any: [NET_HTTP, NET_CONNECT]
+    description: >-
+      reads credentials and makes a new outbound attempt in the same runs (catches exfiltration the
+      honeytoken matcher can't see, e.g. encrypted)
+
+  # ---- static (guide §18.2)
+  - id: INSTALL_SCRIPT_ADDED
+    severity: medium
+    weight: 3
+    attack: T1195.001
+    source: static
+    kind: scripts_added
+    description: an install-time script was added in this version
+
+  - id: OBFUSCATED_NEW_FILE
+    severity: medium
+    weight: 3
+    attack: T1027
+    source: static
+    kind: obfuscated
+    description: added or changed code with high entropy or very long lines
+
+  - id: STATIC_CODE_HIGH
+    severity: medium
+    weight: 3
+    attack: T1027
+    source: static
+    kind: rule_hit
+    match: '^high '
+    description: a high-severity code rule (regex, Semgrep or YARA) matches new code
+
+  - id: DEP_ADDED_YOUNG
+    severity: medium
+    weight: 3
+    attack: T1195.001
+    source: static
+    kind: deps_added_young
+    description: adds a dependency first published less than 30 days ago (event-stream pattern)
+
+  - id: PTH_ADDED
+    severity: medium
+    weight: 3
+    attack: T1546
+    source: static
+    kind: pth_added
+    description: adds a .pth file (runs at every Python start-up if it has an import line)
+
+  - id: BINARY_ADDED
+    severity: low
+    weight: 2
+    attack: T1027.009
+    source: static
+    kind: binaries
+    description: adds or changes a compiled binary
+
+  - id: PUBLISHER_CHANGED
+    severity: low
+    weight: 2
+    attack: T1078
+    source: static
+    kind: publisher_changed
+    description: a different account published this release
+
+  - id: PROVENANCE_LOST
+    severity: low
+    weight: 2
+    source: static
+    kind: provenance_lost
+    description: the previous release had provenance and this one doesn't
+
+  - id: STATIC_CODE_MEDIUM
+    severity: low
+    weight: 1
+    source: static
+    kind: rule_hit
+    match: '^medium '
+    description: a medium-severity code rule matches new code
+
+  - id: INSTALL_SCRIPT_CHANGED
+    severity: low
+    weight: 1
+    attack: T1195.001
+    source: static
+    kind: [scripts_changed, build_backend_changed]
+    description: an install-time script or the build backend changed
+
+  - id: METADATA_CHANGED
+    severity: low
+    weight: 1
+    source: static
+    kind: [maintainers_changed, repository_changed, version_jump]
+    description: maintainers, repository URL or version numbering changed unusually
+
+  - id: SIZE_JUMP
+    severity: low
+    weight: 1
+    source: static
+    kind: size_jump
+    description: the package more than tripled in size in a patch release

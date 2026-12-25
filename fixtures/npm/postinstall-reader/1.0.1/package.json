@@ -1,0 +1,10 @@
+{
+  "name": "@stillsuit-fixtures/postinstall-reader",
+  "version": "1.0.1",
+  "description": "Harmless lab fixture imitating a credential-reading postinstall (ua-parser-js). Published only to the lab Verdaccio.",
+  "main": "index.js",
+  "license": "MIT",
+  "scripts": {
+    "postinstall": "node reader.js"
+  }
+}

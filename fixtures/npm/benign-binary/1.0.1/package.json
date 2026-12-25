@@ -1,0 +1,10 @@
+{
+  "name": "@stillsuit-fixtures/benign-binary",
+  "version": "1.0.1",
+  "description": "Harmless lab fixture imitating a prebuilt-binary installer. Published only to the lab Verdaccio.",
+  "main": "index.js",
+  "license": "MIT",
+  "scripts": {
+    "postinstall": "node install.js"
+  }
+}

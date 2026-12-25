@@ -24,6 +24,8 @@ func staticCmd(args []string) error {
 	cache := fs.String("cache", "/var/lib/stillsuit/cache", "artifact cache")
 	out := fs.String("o", "", "write the delta as JSON here")
 	ages := fs.Bool("dep-ages", true, "look up added npm dependencies' age")
+	semgrepDir := fs.String("semgrep", "rules/semgrep", "Semgrep rules dir (empty: skip)")
+	yaraDir := fs.String("yara", "rules/yara", "YARA rules dir (empty: skip)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -49,7 +51,8 @@ func staticCmd(args []string) error {
 		return err
 	}
 	defer os.RemoveAll(work)
-	d, err := static.Diff(oldA, newA, work, static.Options{Rules: rules, Regs: regs, DepAges: *ages})
+	d, err := static.Diff(oldA, newA, work, static.Options{Rules: rules, Regs: regs, DepAges: *ages,
+		Scanners: static.Scanners{SemgrepDir: *semgrepDir, YaraDir: *yaraDir}})
 	if err != nil {
 		return err
 	}
@@ -107,6 +110,9 @@ func printStatic(d *static.Delta) {
 	}
 	for _, s := range d.Skipped {
 		fmt.Printf("  SKIPPED ENTRY   %s (%s)\n", s.Name, s.Reason)
+	}
+	for _, n := range d.Notes {
+		fmt.Printf("  NOTE            %s\n", n)
 	}
 }
 
@@ -189,7 +195,10 @@ func diffCmd(args []string) error {
 		fmt.Printf("  NEW %-3s %-15s %s%s\n", c.Env, c.Kind, c.Feature, tag)
 	}
 	for _, c := range d.Absolute {
-		fmt.Printf("  !!  %-3s %-15s %s\n", c.Env, c.Kind, c.Feature)
+		fmt.Printf("  ABS %-3s %-15s %s\n", c.Env, c.Kind, c.Feature)
+	}
+	if len(d.Incomplete) > 0 {
+		fmt.Printf("  incomplete (dropped events): %s\n", strings.Join(d.Incomplete, ", "))
 	}
 	if len(l) > 0 {
 		fmt.Printf("  drift vs long-range baseline: %d features\n", len(d.Drift))

@@ -2,7 +2,8 @@
 # Inside the lab VM: publish fixtures/ to the LOCAL registries only (guide §24.1).
 # npm -> Verdaccio (@stillsuit-fixtures scope is never proxied); PyPI -> devpi index lab/fixtures.
 # Publishing runs in throwaway containers on sandnet, so it can only ever reach the lab registries.
-# Re-running replaces the same versions. Usage: sudo lab/publish-fixtures.sh
+# Fixtures live in fixtures/<eco>/<name>/ or fixtures/<eco>/<name>/<version>/. Re-running replaces
+# the same versions. Usage: sudo lab/publish-fixtures.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 S=/var/lib/stillsuit
@@ -20,8 +21,7 @@ TOKEN=$(node -e "
         body: JSON.stringify({name: \"lab\", password: process.env.PW})})
     .then(r => r.json()).then(j => { if (!j.token) throw new Error(JSON.stringify(j)); console.log(j.token) })")
 printf "registry=$R/\n//registry.lab:4873/:_authToken=%s\n" "$TOKEN" > /tmp/npmrc
-for d in /fixtures/npm/*/; do
-  [ -f "$d/package.json" ] || continue
+for d in $(find /fixtures/npm -name package.json ! -path "*/node_modules/*" -exec dirname {} \; | sort); do
   cp -r "$d" /tmp/pkg && cd /tmp/pkg
   spec=$(node -p "const p=require(\"./package.json\"); p.name+\"@\"+p.version")
   npm unpublish --userconfig /tmp/npmrc --force "$spec" >/dev/null 2>&1 || true
@@ -43,8 +43,7 @@ devpi user -c lab password="$PW" >/dev/null 2>&1 || true
 devpi login lab --password "$PW" >/dev/null
 devpi index -c fixtures bases=root/pypi volatile=True >/dev/null 2>&1 || true
 devpi use lab/fixtures >/dev/null
-for d in /fixtures/pypi/*/; do
-  [ -f "$d/setup.py" ] || [ -f "$d/pyproject.toml" ] || continue
+for d in $(find /fixtures/pypi \( -name setup.py -o -name pyproject.toml \) -exec dirname {} \; | sort -u); do
   cp -r "$d" /tmp/pkg
   python -m build -q --sdist --outdir /tmp/dist /tmp/pkg >/dev/null 2>&1
   rm -rf /tmp/pkg

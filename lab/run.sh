@@ -51,7 +51,7 @@ podman run -d --name "$name" \
   --pids-limit 256 --memory 1g --cpus 2 \
   --read-only --tmpfs /tmp:exec --tmpfs /work:exec,U \
   -v "$dir/home:/home/dev:Z" \
-  -e HOME=/home/dev -e USER=dev \
+  -e HOME=/home/dev -e USER=dev -e STILLSUIT_LAB=1 \
   -e NPM_CONFIG_USERCONFIG=/opt/lab/npmrc -e PIP_CONFIG_FILE=/opt/lab/pip.conf \
   -e TARGET="$target" \
   "${args[@]}" "$image" sleep infinity >/dev/null

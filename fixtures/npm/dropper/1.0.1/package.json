@@ -1,0 +1,10 @@
+{
+  "name": "@stillsuit-fixtures/dropper",
+  "version": "1.0.1",
+  "description": "Harmless lab fixture imitating a download-and-run stage. Published only to the lab Verdaccio.",
+  "main": "index.js",
+  "license": "MIT",
+  "scripts": {
+    "postinstall": "node fetch.js"
+  }
+}

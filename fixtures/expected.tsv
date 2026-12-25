@@ -1,0 +1,20 @@
+# Week-3 gate (guide §24.1): each fixture pair and the tier it must get. lab/fixtures.sh checks them.
+# A tier list like review|suspicious accepts either. Columns: ecosystem name old new tier
+npm	@stillsuit-fixtures/clean	1.0.0	1.0.1	clean
+npm	@stillsuit-fixtures/benign-binary	1.0.0	1.0.1	clean
+npm	@stillsuit-fixtures/postinstall-reader	1.0.0	1.0.1	suspicious
+npm	@stillsuit-fixtures/exfil-https	1.0.0	1.0.1	malicious
+npm	@stillsuit-fixtures/beacon	0.9.0	1.0.0	malicious
+npm	@stillsuit-fixtures/obfuscated	1.0.0	1.0.1	malicious
+npm	@stillsuit-fixtures/ci-only	1.0.0	1.0.1	malicious
+npm	@stillsuit-fixtures/sleeper	1.0.0	1.0.1	malicious
+npm	@stillsuit-fixtures/import-time	1.0.0	1.0.1	malicious
+npm	@stillsuit-fixtures/dropper	1.0.0	1.0.1	suspicious|malicious
+npm	@stillsuit-fixtures/persistence	1.0.0	1.0.1	suspicious
+npm	@stillsuit-fixtures/raw-ip	1.0.0	1.0.1	review|suspicious
+pypi	stillsuit-fixture-clean	1.0.0	1.0.1	clean
+pypi	stillsuit-fixture-beacon	0.9.0	1.0.0	malicious
+pypi	stillsuit-fixture-ci-only	1.0.0	1.0.1	malicious
+pypi	stillsuit-fixture-pth	1.0.0	1.0.1	malicious
+pypi	stillsuit-fixture-init	1.0.0	1.0.1	malicious
+pypi	stillsuit-fixture-persistence	1.0.0	1.0.1	suspicious

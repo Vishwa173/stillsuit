@@ -1,0 +1,73 @@
+# Semgrep rules for PyPI packages (guide §22); same scope and scoring as rules/semgrep/npm.yaml.
+rules:
+  - id: py-exec-decoded-data
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: decoded data reaches exec / eval / compile (hidden code)
+    metadata: {category: obfuscation, attack: T1027}
+    pattern-sources:
+      - pattern: base64.b64decode(...)
+      - pattern: base64.b32decode(...)
+      - pattern: base64.a85decode(...)
+      - pattern: zlib.decompress(...)
+      - pattern: bytes.fromhex(...)
+      - pattern: codecs.decode(...)
+      - pattern: marshal.loads(...)
+    pattern-sinks:
+      - pattern: exec(...)
+      - pattern: eval(...)
+      - pattern: compile(...)
+
+  - id: py-network-in-setup
+    languages: [python]
+    severity: ERROR
+    message: setup.py makes a network request while the package installs
+    metadata: {category: exfiltration, attack: T1195.001}
+    paths:
+      include: ["**/setup.py", "setup.py"]
+    pattern-either:
+      - pattern: urllib.request.urlopen(...)
+      - pattern: urlopen(...)
+      - pattern: requests.$M(...)
+      - pattern: http.client.HTTPSConnection(...)
+      - pattern: http.client.HTTPConnection(...)
+      - pattern: socket.create_connection(...)
+      - pattern: $S.connect(($HOST, $PORT))
+
+  - id: py-credential-file-to-network
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: a credential file or the environment flows to a network request
+    metadata: {category: exfiltration, attack: T1552.001}
+    pattern-sources:
+      - patterns:
+          - pattern: open($P, ...)
+          - metavariable-regex:
+              metavariable: $P
+              regex: .*(\.npmrc|\.aws|\.ssh|\.git-credentials|\.config/gh|\.docker/config|\.kube|\.env\b|\.pypirc|id_rsa|id_ed25519)
+      - pattern: dict(os.environ)
+      - pattern: os.environ.copy()
+      - pattern: os.environ.items()
+    pattern-sinks:
+      - pattern: urllib.request.urlopen(...)
+      - pattern: urlopen(...)
+      - pattern: urllib.request.Request(...)
+      - pattern: requests.$M(...)
+      - pattern: $S.send(...)
+      - pattern: $S.sendall(...)
+
+  - id: py-writes-pth-file
+    languages: [python]
+    severity: ERROR
+    message: writes a .pth file (code that runs at every Python start-up)
+    metadata: {category: persistence, attack: T1546}
+    patterns:
+      - pattern: open($P, $MODE, ...)
+      - metavariable-regex:
+          metavariable: $P
+          regex: .*\.pth
+      - metavariable-regex:
+          metavariable: $MODE
+          regex: "['\"]?[wa]"

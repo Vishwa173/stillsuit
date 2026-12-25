@@ -104,7 +104,7 @@ echo "--- day 5: behaviour diff and static diff"
 grep -q " registry\.lab$" /etc/hosts && bad "registry.lab in /etc/hosts (podman copies it into sandboxes)" || ok "VM /etc/hosts has no registry.lab entry"
 v=$("$(dirname "$0")/vdiff.sh" npm @stillsuit-fixtures/beacon 0.9.0 1.0.0 2>&1)
 for want in "NEW ci  sensitive_read  install ~/.npmrc" "NEW dev http            POST collector.stillsuit-test.example/upload" \
-            "!!  ci  honey           npm_token -> http (base64)" 'SCRIPT CHANGED  postinstall: "node build.js" -> "node beacon.js"' \
+            "ABS ci  honey           npm_token -> http (base64)" 'SCRIPT CHANGED  postinstall: "node build.js" -> "node beacon.js"' \
             "RULE high   HOMEDIR_CREDENTIALS  beacon.js"; do
   grep -qF -- "$want" <<<"$v" && ok "beacon 0.9.0->1.0.0: $want" || bad "beacon 0.9.0->1.0.0 lacks: $want"
 done
@@ -115,5 +115,17 @@ grep -q "^  RULE" <<<"$v" && bad "esbuild static diff has rule hits" || ok "esbu
 v=$("$(dirname "$0")/vdiff.sh" pypi requests 2.32.2 2.32.3 2>&1)
 grep -q "no new behaviour" <<<"$v" && ok "requests 2.32.2->2.32.3: no new behaviour" || bad "requests has new behaviour"
 grep -q "files: +0 ~4 -0" <<<"$v" && ok "requests wheel: dist-info rename not reported as add/remove" || bad "requests files: $(grep files: <<<"$v")"
+grep -q "^clean score=" <<<"$v" && ok "requests 2.32.2->2.32.3 verdict: clean" || bad "requests verdict: $(grep score= <<<"$v")"
+
+echo "--- day 6: scanners, verdicts (§22); full fixture gate: make lab-fixtures"
+command -v semgrep >/dev/null && ok "semgrep installed" || bad "semgrep missing (lab/up.sh)"
+command -v yara >/dev/null && ok "yara installed" || bad "yara missing (lab/up.sh)"
+v=$("$(dirname "$0")/vdiff.sh" npm @stillsuit-fixtures/beacon 0.9.0 1.0.0 2>&1)
+grep -q "^malicious score=" <<<"$v" && ok "beacon 0.9.0->1.0.0 verdict: malicious" || bad "beacon verdict: $(grep score= <<<"$v")"
+grep -q "NOTE" <<<"$v" && bad "static scanners skipped: $(grep NOTE <<<"$v")" || ok "static diff ran regex + Semgrep + YARA"
+d=$(sed -n 's/^report: //p' <<<"$v")
+grep -q "^## @stillsuit-fixtures/beacon 0.9.0 → 1.0.0 · MALICIOUS" "$d/report.md" && ok "report.md written" || bad "report.md missing or wrong"
+v=$("$(dirname "$0")/vdiff.sh" npm esbuild 0.24.0 0.24.2 2>&1)
+grep -qE "^(clean|review) score=" <<<"$v" && ok "esbuild 0.24.0->0.24.2 verdict: $(grep -o '^[a-z]* score=[0-9.]*' <<<"$v")" || bad "esbuild verdict: $(grep score= <<<"$v")"
 
 [ $fail = 0 ] && echo "ALL CHECKS PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

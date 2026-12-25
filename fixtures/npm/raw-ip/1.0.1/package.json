@@ -1,0 +1,10 @@
+{
+  "name": "@stillsuit-fixtures/raw-ip",
+  "version": "1.0.1",
+  "description": "Harmless lab fixture imitating an IP-only C2 connection. Published only to the lab Verdaccio.",
+  "main": "index.js",
+  "license": "MIT",
+  "scripts": {
+    "postinstall": "node connect.js"
+  }
+}

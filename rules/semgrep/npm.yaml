@@ -1,0 +1,85 @@
+# Semgrep rules for npm packages (guide §22). Run only over files added or changed in the new
+# version; a changed file counts only if a rule matches it more often than before. These cover what
+# the regex rules in rules/static.yaml can't: data flowing through variables (taint mode) and
+# module names split into pieces to dodge regexes.
+# metavariable-regex is anchored at the start (Python re.match), hence the leading ".*".
+# Severity: ERROR -> high, WARNING -> medium, INFO -> low (metadata.severity overrides).
+rules:
+  - id: js-eval-decoded-data
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: decoded data reaches eval / Function / vm (hidden code)
+    metadata: {category: obfuscation, attack: T1027}
+    pattern-sources:
+      - pattern: Buffer.from($X, "base64")
+      - pattern: Buffer.from($X, "hex")
+      - pattern: atob(...)
+      - pattern: decodeURIComponent(...)
+      - pattern: zlib.inflateSync(...)
+      - pattern: zlib.gunzipSync(...)
+    pattern-sinks:
+      - pattern: eval(...)
+      - pattern: Function(...)
+      - pattern: new Function(...)
+      - pattern: vm.runInThisContext(...)
+      - pattern: vm.runInNewContext(...)
+      - pattern: vm.Script(...)
+      - pattern: new vm.Script(...)
+
+  - id: js-credential-file-to-network
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: a credential file's contents flow to a network request
+    metadata: {category: exfiltration, attack: T1552.001}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: fs.readFileSync($P, ...)
+              - pattern: fs.promises.readFile($P, ...)
+              - pattern: readFileSync($P, ...)
+          - metavariable-regex:
+              metavariable: $P
+              regex: .*(\.npmrc|\.aws|\.ssh|\.git-credentials|\.config/gh|\.docker/config|\.kube|\.env\b|\.pypirc|id_rsa|id_ed25519)
+    pattern-sinks:
+      - pattern: $REQ.write(...)
+      - pattern: $REQ.end(...)
+      - pattern: $REQ.send(...)
+      - pattern: fetch(...)
+      - pattern: $H.request(...)
+      - pattern: $H.get(...)
+      - pattern: $H.post(...)
+
+  - id: js-env-dump
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: serialises the whole environment (tokens live there in CI)
+    metadata: {category: exfiltration, attack: T1552.001}
+    pattern-either:
+      - pattern: JSON.stringify(process.env, ...)
+      - pattern: Object.entries(process.env)
+      - pattern: Object.keys(process.env)
+      - pattern: "{..., ...process.env, ...}"
+
+  - id: js-require-split-name
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: loads a module whose name is glued together from pieces (hides child_process, etc.)
+    metadata: {category: obfuscation, attack: T1027}
+    patterns:
+      - pattern-either:
+          - pattern: require("..." + ...)
+          - pattern: require([...].join(...))
+          - pattern: require(Buffer.from(...).toString(...))
+          - pattern: require(atob(...))
+      - pattern-not-regex: require\(\s*['"`]\.{1,2}/  # require('./lib/' + name) is normal
+
+  - id: js-detached-background-process
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: starts a detached background process that outlives the install
+    metadata: {category: execution, attack: T1059.007}
+    pattern-either:
+      - pattern: "$CP.spawn(..., {..., detached: true, ...})"
+      - pattern: "spawn(..., {..., detached: true, ...})"

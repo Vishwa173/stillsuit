@@ -1,0 +1,7 @@
+{
+  "name": "@stillsuit-fixtures/clean",
+  "version": "1.0.0",
+  "description": "Harmless lab fixture imitating nothing (control). Published only to the lab Verdaccio.",
+  "main": "index.js",
+  "license": "MIT"
+}

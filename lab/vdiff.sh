@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Inside the lab VM: compare a new version against the previous one (guide §21.3, §18.2).
-# Runs each version twice in dev and twice in CI, then prints the behaviour diff and static diff.
+# Runs each version twice in dev and twice in CI, then prints the behaviour diff, the static diff and
+# the verdict (report.md and verdict.json land in the report dir).
 # Day-7 `stillsuit scan` replaces this. Usage: sudo lab/vdiff.sh [-j N] npm|pypi NAME OLD NEW
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -25,4 +26,7 @@ mkdir -p "$report"
 bin/stillsuit diff -base "$(list "$old")" -new "$(list "$new")" -o "$report/behaviour.json"
 echo
 bin/stillsuit static -o "$report/static.json" "$eco" "$name" "$old" "$new"
-echo; echo "report: $report"
+echo
+bin/stillsuit score -behaviour "$report/behaviour.json" -static "$report/static.json" \
+  -o "$report/verdict.json" -report "$report/report.md" -q
+echo "report: $report"

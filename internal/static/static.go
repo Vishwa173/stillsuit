@@ -59,6 +59,7 @@ type Delta struct {
 	SizeRatio          float64    `json:"size_ratio"`
 
 	Skipped []fetch.Skipped `json:"skipped_entries,omitempty"` // archive entries the extractor refused
+	Notes   []string        `json:"notes,omitempty"`           // scanners skipped or failed
 }
 
 // Thresholds for the obfuscation feature (normal source code is ~4.5 bits/byte).
@@ -73,9 +74,10 @@ var npmHooks = []string{"preinstall", "install", "postinstall", "prepare"}
 
 // Options tune Diff.
 type Options struct {
-	Rules   []*Rule
-	Regs    fetch.Registries
-	DepAges bool // look up added npm dependencies' age (network)
+	Rules    []*Rule
+	Scanners Scanners // Semgrep/YARA rule dirs; empty = regex rules only
+	Regs     fetch.Registries
+	DepAges  bool // look up added npm dependencies' age (network)
 }
 
 // Diff compares two fetched artifacts; workdir receives the extracted trees.
@@ -98,7 +100,7 @@ func Diff(old, new *fetch.Artifact, workdir string, o Options) (*Delta, error) {
 	if old.Size > 0 {
 		d.SizeRatio = float64(new.Size) / float64(old.Size)
 	}
-	if err := d.files(oldDir, newDir, o.Rules); err != nil {
+	if err := d.files(oldDir, newDir, o.Rules, o.Scanners); err != nil {
 		return nil, err
 	}
 	switch new.Ecosystem {
@@ -114,7 +116,7 @@ func Diff(old, new *fetch.Artifact, workdir string, o Options) (*Delta, error) {
 	return d, nil
 }
 
-func (d *Delta) files(oldDir, newDir string, rules []*Rule) error {
+func (d *Delta) files(oldDir, newDir string, rules []*Rule, sc Scanners) error {
 	oldFiles, err := walk(oldDir, d.Old)
 	if err != nil {
 		return err
@@ -128,6 +130,7 @@ func (d *Delta) files(oldDir, newDir string, rules []*Rule) error {
 		paths = append(paths, p)
 	}
 	sort.Strings(paths)
+	var targets []scanTarget
 	for _, p := range paths {
 		oldF, existed := oldFiles[p]
 		newF := newFiles[p]
@@ -157,6 +160,13 @@ func (d *Delta) files(oldDir, newDir string, rules []*Rule) error {
 		if obfuscated(fi) && (!existed || !obfuscatedFile(oldPath)) {
 			d.Obfuscated = append(d.Obfuscated, fi)
 		}
+		if fi.Size <= maxScanSize {
+			t := scanTarget{key: p, newRel: newF.rel}
+			if existed {
+				t.oldRel = oldF.rel
+			}
+			targets = append(targets, t) // YARA also sees binaries
+		}
 		if fi.Binary == "" && fi.Size <= maxScanSize {
 			hits := scan(rules, d.Ecosystem, p, b)
 			if existed && len(hits) > 0 {
@@ -165,6 +175,7 @@ func (d *Delta) files(oldDir, newDir string, rules []*Rule) error {
 			d.RuleHits = append(d.RuleHits, hits...)
 		}
 	}
+	d.external(sc, oldDir, newDir, targets)
 	for p := range oldFiles {
 		if _, ok := newFiles[p]; !ok {
 			d.FilesRemoved = append(d.FilesRemoved, p)

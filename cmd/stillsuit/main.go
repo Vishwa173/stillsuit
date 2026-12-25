@@ -11,7 +11,6 @@ const usage = `usage: stillsuit <command> [args]
 
 commands:
   scan     run one release (and its baseline) through the pipeline
-  diff     compare two stored runs
   watch    follow registry feeds and queue new releases
   rescore  re-run scoring over stored profiles
   eval     run the evaluation datasets
@@ -22,7 +21,8 @@ commands:
   tracectl talk to tracerd: watch ID FILE | unwatch ID | status
   profile  build a run's behaviour profile; -compare two runs
   static   static diff of two versions: npm|pypi NAME OLD NEW
-  diff     behaviour diff: -base RUNS -new RUNS [-long RUNS]`
+  diff     behaviour diff: -base RUNS -new RUNS [-long RUNS]
+  score    verdict + report from a behaviour diff and/or static diff`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -30,8 +30,9 @@ func main() {
 		os.Exit(2)
 	}
 	switch os.Args[1] {
-	case "tracerd", "tracectl", "profile", "static", "diff":
-		cmd := map[string]func([]string) error{"tracerd": tracerdCmd, "tracectl": tracectlCmd, "profile": profileCmd, "static": staticCmd, "diff": diffCmd}[os.Args[1]]
+	case "tracerd", "tracectl", "profile", "static", "diff", "score":
+		cmd := map[string]func([]string) error{"tracerd": tracerdCmd, "tracectl": tracectlCmd, "profile": profileCmd,
+			"static": staticCmd, "diff": diffCmd, "score": scoreCmd}[os.Args[1]]
 		if err := cmd(os.Args[2:]); err != nil {
 			fmt.Fprintf(os.Stderr, "stillsuit %s: %v\n", os.Args[1], err)
 			os.Exit(1)

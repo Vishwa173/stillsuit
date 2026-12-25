@@ -1,0 +1,7 @@
+{
+  "name": "@stillsuit-fixtures/obfuscated",
+  "version": "1.0.0",
+  "description": "Harmless lab fixture imitating base64 + eval npm malware. Published only to the lab Verdaccio.",
+  "main": "index.js",
+  "license": "MIT"
+}

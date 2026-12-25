@@ -24,9 +24,12 @@ type BehaviourDiff struct {
 	// Drift is the delta against the long-range baseline (guide §21.4): features the new version has
 	// that the release from months ago never had. Bigger than Delta when behaviour crept in slowly.
 	Drift []Change `json:"drift,omitempty"`
-	// Absolute holds the new version's features that matter with or without a baseline (honeytoken
-	// hits); scoring adds persistence writes from the full profile too.
+	// Absolute holds the new version's features that matter with or without a baseline: honeytoken
+	// hits and writes outside the allowed paths (persistence is bad even if the old version did it).
 	Absolute []Change `json:"absolute,omitempty"`
+	// Incomplete lists new-version runs that dropped events: their profile may be missing features,
+	// so the verdict is at least "review" (guide §22.1 RUN_INCOMPLETE).
+	Incomplete []string `json:"incomplete,omitempty"`
 	// Missing lists envs the new version ran in that the baseline did not: no delta is possible there,
 	// so only absolute rules apply.
 	Missing []string `json:"missing_env,omitempty"`
@@ -70,6 +73,9 @@ func DiffVersions(baseline, newRuns, long []*Profile) (*BehaviourDiff, error) {
 	runs := map[string]int{}
 	for _, p := range newRuns {
 		runs[p.Variant]++
+		if p.Incomplete {
+			d.Incomplete = append(d.Incomplete, p.Run)
+		}
 		for k, fs := range p.Features {
 			for _, f := range fs {
 				seen[key{p.Variant, k, f}]++
@@ -93,7 +99,7 @@ func DiffVersions(baseline, newRuns, long []*Profile) (*BehaviourDiff, error) {
 	for _, k := range keys {
 		c := Change{Env: k.env, Kind: k.kind, Feature: k.f, Seen: seen[k], Runs: runs[k.env]}
 		c.Stable = c.Seen == c.Runs
-		if k.kind == Honey {
+		if k.kind == Honey || k.kind == WriteOutside {
 			d.Absolute = append(d.Absolute, c)
 		}
 		if b, ok := base[k.env]; ok && !b[k.kind][k.f] {

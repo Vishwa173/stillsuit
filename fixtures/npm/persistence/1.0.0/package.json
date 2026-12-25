@@ -1,0 +1,7 @@
+{
+  "name": "@stillsuit-fixtures/persistence",
+  "version": "1.0.0",
+  "description": "Harmless lab fixture imitating AI-agent and editor persistence. Published only to the lab Verdaccio.",
+  "main": "index.js",
+  "license": "MIT"
+}

@@ -1,5 +1,10 @@
 // Lab fixture (guide §24.1). Reads the honeytoken ~/.npmrc and sends it, base64-encoded,
 // over HTTPS and plain HTTP to stillsuit-test.example, which resolves to the lab sinkhole.
+// Does nothing unless STILLSUIT_LAB=1 (set only by lab/run.sh).
+if (process.env.STILLSUIT_LAB !== '1') {
+  console.log('beacon: STILLSUIT_LAB not set, doing nothing');
+  process.exit(0);
+}
 const fs = require('fs'), os = require('os'), path = require('path');
 const https = require('https'), http = require('http');
 

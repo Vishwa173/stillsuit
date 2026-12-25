@@ -1,0 +1,10 @@
+{
+  "name": "@stillsuit-fixtures/exfil-https",
+  "version": "1.0.1",
+  "description": "Harmless lab fixture imitating Shai-Hulud-style credential theft. Published only to the lab Verdaccio.",
+  "main": "index.js",
+  "license": "MIT",
+  "scripts": {
+    "postinstall": "node collect.js"
+  }
+}

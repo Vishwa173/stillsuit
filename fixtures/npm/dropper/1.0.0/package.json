@@ -1,0 +1,7 @@
+{
+  "name": "@stillsuit-fixtures/dropper",
+  "version": "1.0.0",
+  "description": "Harmless lab fixture imitating a download-and-run stage (Bun download in Shai-Hulud 2.0). Published only to the lab Verdaccio.",
+  "main": "index.js",
+  "license": "MIT"
+}

@@ -46,4 +46,10 @@ $P container exists sinkhole || $P run -d --restart=always --name sinkhole \
   --network sandnet:ip=10.89.50.53 --cap-add NET_ADMIN \
   -v "$PWD/sinkhole:/conf:ro,Z" -v $S/sinkhole:/logs:Z -v $S/ca:/ca:ro,Z stillsuit/sinkhole
 
+# static-diff scanners (guide §22). They parse package files on the VM host but never run them; the VM
+# is the boundary if a parser bug is ever exploited.
+command -v yara >/dev/null || dnf install -y -q yara
+[ -x /opt/semgrep/bin/semgrep ] || { python3 -m venv /opt/semgrep && /opt/semgrep/bin/pip install -q semgrep; }
+ln -sf /opt/semgrep/bin/semgrep /usr/local/bin/semgrep
+
 $P ps --format '{{.Names}}\t{{.Status}}\t{{.Networks}}'
