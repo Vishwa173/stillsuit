@@ -1,0 +1,156 @@
+# Static-diff rules (guide §18.2). Run only over files ADDED or CHANGED since the previous version,
+# which is what makes them precise. Regex (Go RE2) for now; Semgrep/YARA join on day 6.
+# Fields: id, severity (low|medium|high), category, ecosystems, ext (file suffixes; empty = all text
+# files), files (base names; optional), pattern, attack (MITRE ATT&CK), description.
+rules:
+  # ---- execution of hidden code
+  - id: JS_EVAL_DECODED
+    severity: high
+    category: obfuscation
+    ecosystems: [npm]
+    ext: [.js, .cjs, .mjs]
+    pattern: '(eval|Function)\s*\(\s*(atob|Buffer\.from|decodeURIComponent|unescape)\s*\('
+    attack: T1027
+    description: eval/Function of decoded data
+  - id: PY_EXEC_DECODED
+    severity: high
+    category: obfuscation
+    ecosystems: [pypi]
+    ext: [.py, .pth]
+    pattern: '(exec|eval)\s*\(\s*(base64\.b64decode|__import__\(.base64.\)|zlib\.decompress|marshal\.loads|bytes\.fromhex|codecs\.decode)'
+    attack: T1027
+    description: exec/eval of decoded data
+  - id: PTH_IMPORT
+    severity: high
+    category: persistence
+    ecosystems: [pypi]
+    ext: [.pth]
+    pattern: '(?m)^\s*import\s'
+    attack: T1546
+    description: .pth line starting with "import" runs code at every Python start-up
+
+  # ---- running programs
+  - id: JS_CHILD_PROCESS
+    severity: medium
+    category: execution
+    ecosystems: [npm]
+    ext: [.js, .cjs, .mjs]
+    pattern: 'require\(\s*[''"`](node:)?child_process[''"`]\s*\)|from\s+[''"](node:)?child_process[''"]'
+    attack: T1059.007
+    description: uses child_process
+  - id: PY_SUBPROCESS
+    severity: medium
+    category: execution
+    ecosystems: [pypi]
+    ext: [.py]
+    pattern: 'subprocess\.(Popen|run|call|check_call|check_output)\s*\(|os\.(system|popen|exec[lv]p?e?)\s*\('
+    attack: T1059.006
+    description: runs a subprocess
+  - id: DOWNLOAD_AND_RUN
+    severity: high
+    category: execution
+    ecosystems: [npm, pypi]
+    pattern: '(curl|wget)[^|\n]{0,200}\|\s*(ba|z)?sh\b|bun\.sh/install|setup_bun|bun_environment'
+    attack: T1105
+    description: downloads and runs a script (incl. the Shai-Hulud 2.0 Bun stage)
+  - id: PY_SETUP_NETWORK
+    severity: high
+    category: network
+    ecosystems: [pypi]
+    files: [setup.py]
+    pattern: 'urllib\.request|urlopen\(|requests\.(get|post|put)\(|http\.client|socket\.socket\('
+    attack: T1071
+    description: network access inside setup.py (runs at install time)
+
+  # ---- credentials and secrets
+  - id: ENV_DUMP
+    severity: high
+    category: credentials
+    ecosystems: [npm, pypi]
+    pattern: 'JSON\.stringify\(\s*process\.env\s*\)|json\.dumps\(\s*(dict\()?os\.environ|dict\(os\.environ\)|os\.environ\.copy\(\)'
+    attack: T1552.001
+    description: serialises the whole environment
+  - id: HOMEDIR_CREDENTIALS
+    severity: high
+    category: credentials
+    ecosystems: [npm, pypi]
+    pattern: '(homedir\(\)|process\.env\.HOME|expanduser\(|Path\.home\(\)|os\.environ\[.HOME.\])[^\n]{0,160}(\.npmrc|\.aws|\.ssh|\.config/gh|\.kube|\.docker|\.git-credentials|\.pypirc|\.netrc)'
+    attack: T1552.001
+    description: builds a path to a credential file in the home directory
+  - id: CREDENTIAL_PATH
+    severity: medium
+    category: credentials
+    ecosystems: [npm, pypi]
+    pattern: '\.npmrc|\.aws/credentials|\.ssh/id_(rsa|ed25519|ecdsa)|\.config/gh/hosts|\.kube/config|\.docker/config\.json|\.git-credentials|\.pypirc'
+    attack: T1552.001
+    description: mentions a credential file
+  - id: CI_TOKENS
+    severity: medium
+    category: credentials
+    ecosystems: [npm, pypi]
+    pattern: 'ACTIONS_ID_TOKEN_REQUEST_(TOKEN|URL)|\bNPM_TOKEN\b|\bNODE_AUTH_TOKEN\b|\bGITHUB_TOKEN\b'
+    attack: T1528
+    description: reads CI or publish tokens
+  - id: SECRET_SCANNER
+    severity: high
+    category: credentials
+    ecosystems: [npm, pypi]
+    pattern: '\btrufflehog\b|\bgitleaks\b'
+    attack: T1552
+    description: bundles or runs a secret scanner (Shai-Hulud used TruffleHog)
+  - id: PROC_MEMORY
+    severity: high
+    category: credentials
+    ecosystems: [npm, pypi]
+    pattern: '/proc/(self|\d+|\$\{?\w+\}?|[''"]\s*\+)[^\n]{0,20}/(environ|mem)\b|process_vm_readv'
+    attack: T1003
+    description: reads another process's memory or environment (Mini Shai-Hulud's runner-memory trick)
+
+  # ---- exfiltration endpoints
+  - id: WEBHOOK
+    severity: high
+    category: exfiltration
+    ecosystems: [npm, pypi]
+    pattern: 'discord(app)?\.com/api/webhooks|hooks\.slack\.com/services|api\.telegram\.org/bot|webhook\.site|pipedream\.net|\.ngrok(-free)?\.(io|app)|\boast\.(fun|pro|live|site|online|me)\b|burpcollaborator\.net|\binteract\.sh\b'
+    attack: T1567
+    description: sends data to a webhook or out-of-band collector
+  - id: RAW_IP_URL
+    severity: medium
+    category: network
+    ecosystems: [npm, pypi]
+    pattern: '\b(https?|wss?|tcp)://(\d{1,3}\.){3}\d{1,3}\b'
+    attack: T1071
+    description: URL with a hard-coded IP address
+
+  # ---- persistence and spreading
+  - id: PERSISTENCE_TARGET
+    severity: high
+    category: persistence
+    ecosystems: [npm, pypi]
+    pattern: '\.github/workflows/|\.vscode/tasks\.json|\.claude/settings\.json|systemctl\s+(--user\s+)?enable|launchctl\s+load|\bcrontab\s+-|/etc/cron\.|LaunchAgents/'
+    attack: T1546
+    description: writes to an auto-run location (CI workflows, editor/agent configs, services, cron)
+  - id: SHELL_RC
+    severity: medium
+    category: persistence
+    ecosystems: [npm, pypi]
+    pattern: '\.(bashrc|zshrc|bash_profile)\b'
+    attack: T1546.004
+    description: mentions a shell start-up file
+  - id: SELF_PUBLISH
+    severity: high
+    category: worm
+    ecosystems: [npm]
+    ext: [.js, .cjs, .mjs, .sh]
+    pattern: 'npm\s+publish|/-/user/org\.couchdb\.user|\bnpm\s+(token|whoami)\b'
+    attack: T1195.002
+    description: publishes packages from code (how worms spread)
+
+  # ---- payloads
+  - id: CRYPTOMINER
+    severity: high
+    category: payload
+    ecosystems: [npm, pypi]
+    pattern: '\bxmrig\b|stratum\+(tcp|ssl)://|\bcryptonight\b|monero|supportxmr|nanopool\.org'
+    attack: T1496
+    description: crypto-miner indicators

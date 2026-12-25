@@ -1,0 +1,9 @@
+{
+  "name": "@stillsuit-fixtures/beacon",
+  "version": "0.9.0",
+  "description": "Harmless lab fixture: the clean release before the 'hijacked' 1.0.0. Its postinstall only writes a file inside the package. Published only to the lab Verdaccio.",
+  "scripts": {
+    "postinstall": "node build.js"
+  },
+  "license": "MIT"
+}

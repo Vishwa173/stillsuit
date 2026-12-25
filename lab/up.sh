@@ -36,6 +36,11 @@ $P container exists verdaccio || $P run -d --restart=always --pod registry --nam
 $P container exists devpi || $P run -d --restart=always --pod registry --name devpi \
   -v $S/devpi:/data:Z stillsuit/devpi
 
+# the VM host reaches the proxy on uplink. NOT via /etc/hosts: podman copies that file into every
+# container, sandboxes included. stillsuit static/fetch read this file instead.
+sed -i '/ registry\.lab$/d' /etc/hosts
+$P inspect -f '{{(index .NetworkSettings.Networks "uplink").IPAddress}}' verdaccio > /var/lib/stillsuit/registry-host
+
 # sinkhole: sandnet only. NET_ADMIN is for the nftables redirect in its own network namespace.
 $P container exists sinkhole || $P run -d --restart=always --name sinkhole \
   --network sandnet:ip=10.89.50.53 --cap-add NET_ADMIN \

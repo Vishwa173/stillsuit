@@ -99,4 +99,21 @@ done
 while read -r line; do case $line in PASS*) ok "${line#PASS  }";; FAIL*) bad "${line#FAIL  }";; *) echo "$line";; esac; done < <(
   "$(dirname "$0")/determinism.sh" -j 3 npm:@stillsuit-fixtures/beacon@1.0.0 pypi:stillsuit-fixture-beacon==1.0.0 \
     npm:esbuild@0.24.2 pypi:pyyaml==6.0.2 2>&1)
+
+echo "--- day 5: behaviour diff and static diff"
+grep -q " registry\.lab$" /etc/hosts && bad "registry.lab in /etc/hosts (podman copies it into sandboxes)" || ok "VM /etc/hosts has no registry.lab entry"
+v=$("$(dirname "$0")/vdiff.sh" npm @stillsuit-fixtures/beacon 0.9.0 1.0.0 2>&1)
+for want in "NEW ci  sensitive_read  install ~/.npmrc" "NEW dev http            POST collector.stillsuit-test.example/upload" \
+            "!!  ci  honey           npm_token -> http (base64)" 'SCRIPT CHANGED  postinstall: "node build.js" -> "node beacon.js"' \
+            "RULE high   HOMEDIR_CREDENTIALS  beacon.js"; do
+  grep -qF -- "$want" <<<"$v" && ok "beacon 0.9.0->1.0.0: $want" || bad "beacon 0.9.0->1.0.0 lacks: $want"
+done
+grep -q "build.js" <<<"$(grep NEW <<<"$v")" && bad "0.9.0 behaviour leaked into the delta" || ok "baseline behaviour (node build.js) cancelled out"
+v=$("$(dirname "$0")/vdiff.sh" npm esbuild 0.24.0 0.24.2 2>&1)
+grep -q "no new behaviour" <<<"$v" && ok "esbuild 0.24.0->0.24.2: no new behaviour" || bad "esbuild 0.24.0->0.24.2 has new behaviour: $(grep NEW <<<"$v" | head -3)"
+grep -q "^  RULE" <<<"$v" && bad "esbuild static diff has rule hits" || ok "esbuild static diff: no rule hits"
+v=$("$(dirname "$0")/vdiff.sh" pypi requests 2.32.2 2.32.3 2>&1)
+grep -q "no new behaviour" <<<"$v" && ok "requests 2.32.2->2.32.3: no new behaviour" || bad "requests has new behaviour"
+grep -q "files: +0 ~4 -0" <<<"$v" && ok "requests wheel: dist-info rename not reported as add/remove" || bad "requests files: $(grep files: <<<"$v")"
+
 [ $fail = 0 ] && echo "ALL CHECKS PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }
