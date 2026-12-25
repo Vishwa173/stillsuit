@@ -66,4 +66,27 @@ done
 d=$("$(dirname "$0")/run.sh" npm @stillsuit-fixtures/hello-postinstall@1.0.0 | cut -d' ' -f1)
 grep -q '"kind"' "$d/honey-hits.json" && bad "harmless toy produced honeytoken hits ($d)" || ok "harmless toy: no honeytoken hits"
 
+echo "--- day 3: eBPF tracer (§20.1): kernel-side cgroup filter, phases, connects, no drops"
+touch /tmp/stillsuit-host-noise
+(for _ in $(seq 200); do cat /tmp/stillsuit-host-noise; sleep 0.02; done) & noise=$!
+d=$("$(dirname "$0")/run.sh" npm @stillsuit-fixtures/beacon@1.0.0 | cut -d' ' -f1)
+wait $noise
+res=$(python3 - "$d" <<'PY'
+
+import json, sys
+d = sys.argv[1]
+m = json.load(open(d + "/meta.json"))
+ev = [json.loads(l) for l in open(d + "/events.jsonl")]
+def check(cond, msg): print(("PASS " if cond else "FAIL ") + msg)
+check(len(ev) > 100, f"tracer recorded {len(ev)} events")
+check({e["cgroup"] for e in ev} == {m["cgroup_id"]}, "every event is from the run's cgroup")
+check(not any("stillsuit-host-noise" in e.get("path", "") for e in ev), "host activity filtered out in the kernel")
+ph = [e["args"][1] for e in ev if e["type"] == "exec" and e.get("args", [""])[0] == "stillsuit-phase"]
+check(ph == ["install", "import", "bins", "done"], f"phase markers {ph}")
+check(any(e["type"] == "connect" and e["addr"] == "10.89.50.53" and e["port"] == 443 for e in ev), "connect to sinkhole:443 seen")
+check(any(e["type"] == "open" and e["path"] == "/home/dev/.npmrc" for e in ev), "honeytoken ~/.npmrc open seen")
+check(m["dropped"] == 0, f"dropped {m['dropped']}")
+PY
+)
+while read -r line; do case $line in PASS*) ok "${line#PASS }";; *) bad "${line#FAIL }";; esac; done <<<"$res"
 [ $fail = 0 ] && echo "ALL CHECKS PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

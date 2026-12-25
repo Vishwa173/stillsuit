@@ -16,7 +16,8 @@ commands:
   rescore  re-run scoring over stored profiles
   eval     run the evaluation datasets
   serve    start the dashboard
-  honey    plant honeytokens / match them in sinkhole logs (used by lab/run.sh)`
+  honey    plant honeytokens / match them in sinkhole logs (used by lab/run.sh)
+  trace    print tracer events for given cgroup IDs (debugging; needs root)`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -24,6 +25,11 @@ func main() {
 		os.Exit(2)
 	}
 	switch os.Args[1] {
+	case "trace":
+		if err := traceCmd(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "stillsuit trace:", err)
+			os.Exit(1)
+		}
 	case "honey":
 		if err := honeyCmd(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "stillsuit honey:", err)
