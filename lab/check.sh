@@ -128,4 +128,34 @@ grep -q "^## @stillsuit-fixtures/beacon 0.9.0 → 1.0.0 · MALICIOUS" "$d/report
 v=$("$(dirname "$0")/vdiff.sh" npm esbuild 0.24.0 0.24.2 2>&1)
 grep -qE "^(clean|review) score=" <<<"$v" && ok "esbuild 0.24.0->0.24.2 verdict: $(grep -o '^[a-z]* score=[0-9.]*' <<<"$v")" || bad "esbuild verdict: $(grep score= <<<"$v")"
 
+echo "--- day 7: scan, queue, feed -> report with nobody touching it (§17, §23)"
+t=$(mktemp -d); B=bin/stillsuit
+v=$($B scan -db $t/s.db -reports $t/r npm:@stillsuit-fixtures/beacon@1.0.0 2>&1)
+grep -q "0.9.0 -> 1.0.0: malicious" <<<"$v" && ok "scan picks the baseline (0.9.0) itself: malicious" || bad "scan beacon: $(tail -3 <<<"$v")"
+v=$($B scan -db $t/s.db -reports $t/r npm:@stillsuit-fixtures/beacon@0.9.0 2>&1)
+grep -q "^skipped: first release" <<<"$v" && ok "first release skipped (nothing to diff against)" || bad "first release: $v"
+v=$($B scan -db $t/s.db -reports $t/r pypi:stillsuit-fixture-beacon==1.0.0 2>&1)
+grep -q "0.9.0 -> 1.0.0: malicious" <<<"$v" && ok "scan PyPI beacon 0.9.0 -> 1.0.0: malicious" || bad "scan pypi beacon: $(tail -3 <<<"$v")"
+v=$($B scan -db $t/s.db -reports $t/r npm:@stillsuit-fixtures/beacon@1.0.0 2>&1)
+n=$(grep -c "^[0-9:]* *run " <<<"$v" || true); n0=$(grep -c "^[0-9:]* *run .* 0\.9\.0 " <<<"$v" || true)
+[ "$n" = 4 ] && [ "$n0" = 0 ] && ok "rescan reuses the stored 0.9.0 runs: 4 runs, not 8" || bad "rescan ran $n runs ($n0 of 0.9.0)"
+# feed -> report: the watcher polls the lab registry; a fresh version is published after it starts
+ft=$t/fx/npm/feedtest; ver=1.0.$(date +%s)
+pkg() { mkdir -p "$ft/$1"; echo 'module.exports = () => "ok";' >"$ft/$1/index.js"
+  printf '{"name":"@stillsuit-fixtures/feedtest","version":"%s","main":"index.js","license":"MIT"}\n' "$1" >"$ft/$1/package.json"; }
+pkg 1.0.0; FIXTURES=$t/fx NPM_ONLY=1 lab/publish-fixtures.sh >/dev/null 2>&1; rm -rf "$ft"
+$B watch -db $t/s.db -reports $t/r -stats $t/stats.jsonl -no-npm -no-pypi -poll @stillsuit-fixtures/feedtest -poll-every 5s \
+  >$t/watch.log 2>&1 & wpid=$!
+sleep 2; pkg $ver; FIXTURES=$t/fx NPM_ONLY=1 lab/publish-fixtures.sh >/dev/null 2>&1
+for _ in $(seq 120); do grep -q "^VERDICT npm:@stillsuit-fixtures/feedtest@$ver" $t/watch.log && break; sleep 2; done
+grep -q "^queued npm:@stillsuit-fixtures/feedtest@$ver" $t/watch.log && ok "watcher queued $ver from the feed" || bad "not queued: $(tail -3 $t/watch.log)"
+grep -q "^VERDICT npm:@stillsuit-fixtures/feedtest@$ver 1.0.0 -> $ver: clean" $t/watch.log &&
+  ok "feed -> report unattended: feedtest 1.0.0 -> $ver clean" || bad "no clean verdict: $(tail -3 $t/watch.log)"
+[ -s "$t/r/npm/@stillsuit-fixtures_feedtest/1.0.0-$ver/report.md" ] && ok "report.md written by the watcher" || bad "no report.md"
+kill -TERM $wpid; wait $wpid 2>/dev/null || true
+grep -q "^stopping" $t/watch.log && ok "SIGTERM: watcher stopped cleanly" || bad "watcher didn't stop cleanly"
+grep -q '"jobs"' $t/stats.jsonl && ok "stats line written (soak log)" || bad "no stats line"
+$B status -db $t/s.db | grep -q "feedtest" && ok "stillsuit status lists the verdict" || bad "status: $($B status -db $t/s.db | head -3)"
+rm -rf $t
+
 [ $fail = 0 ] && echo "ALL CHECKS PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

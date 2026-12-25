@@ -1,0 +1,17 @@
+# Live watching (guide §17, §23): feeds -> triage -> queue -> sandbox pipeline. Installed and started
+# by lab/watch.sh from a frozen copy in /opt/stillsuit, so syncing the source tree mid-soak changes
+# nothing. Not enabled at boot: watching is started on purpose (the VM gets reverted to snapshots).
+[Unit]
+Description=Stillsuit watcher
+After=network-online.target stillsuit-tracerd.service
+Wants=network-online.target
+Requires=stillsuit-tracerd.service
+
+[Service]
+WorkingDirectory=/opt/stillsuit
+ExecStart=/opt/stillsuit/bin/stillsuit watch
+# SIGTERM to the watcher only: it finishes the job in hand (sandbox runs aren't killed half-way)
+KillMode=mixed
+TimeoutStopSec=15min
+Restart=on-failure
+RestartSec=30

@@ -4,13 +4,14 @@
 # Publishing runs in throwaway containers on sandnet, so it can only ever reach the lab registries.
 # Fixtures live in fixtures/<eco>/<name>/ or fixtures/<eco>/<name>/<version>/. Re-running replaces
 # the same versions. Usage: sudo lab/publish-fixtures.sh
+#   FIXTURES=DIR publishes DIR/npm and DIR/pypi instead; NPM_ONLY=1 skips PyPI (used by lab/check.sh).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 S=/var/lib/stillsuit
 newpw() { [ -s "$1" ] || { head -c 24 /dev/urandom | base64 | tr -d '/+=' > "$1"; chmod 600 "$1"; }; }
 newpw $S/publish.pw       # the 'lab' account on Verdaccio and devpi
 newpw $S/devpi-root.pw    # devpi root: starts with an empty password, which the sandbox could use
-RUN=(podman run --rm --network sandnet --dns 10.89.50.53 -e PW="$(cat $S/publish.pw)" -v "$PWD/fixtures:/fixtures:ro,Z")
+RUN=(podman run --rm --network sandnet --dns 10.89.50.53 -e PW="$(cat $S/publish.pw)" -v "${FIXTURES:-$PWD/fixtures}:/fixtures:ro,Z")
 
 echo "--- npm fixtures -> Verdaccio"
 "${RUN[@]}" docker.io/library/node:22-alpine sh -euc '
@@ -29,6 +30,7 @@ for d in $(find /fixtures/npm -name package.json ! -path "*/node_modules/*" -exe
   cd / && rm -rf /tmp/pkg
 done'
 
+[ -n "${NPM_ONLY:-}" ] && exit 0
 echo "--- PyPI fixtures -> devpi lab/fixtures"
 "${RUN[@]}" -e ROOTPW="$(cat $S/devpi-root.pw)" -e PIP_INDEX_URL=http://registry.lab:3141/root/pypi/+simple/ -e PIP_TRUSTED_HOST=registry.lab \
   -e PIP_ROOT_USER_ACTION=ignore -e PIP_DISABLE_PIP_VERSION_CHECK=1 \
