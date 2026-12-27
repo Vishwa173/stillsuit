@@ -72,7 +72,7 @@ func Open(path string) (*DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1) // SQLite has one writer; one connection avoids "database is locked"
-	if _, err := db.Exec(schema); err != nil {
+	if _, err := db.Exec(schema + evalSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("schema: %w", err)
 	}
@@ -361,7 +361,7 @@ func (d *DB) Stats(window time.Duration) (*Stats, error) {
 	}
 	since := time.Now().Add(-window).UTC().Format(time.RFC3339)
 	rows, err := d.db.Query(`SELECT (julianday(finished_at) - julianday(started_at)) * 86400 FROM jobs
-		WHERE state=? AND finished_at >= ? ORDER BY 1`, Done, since)
+		WHERE state=? AND finished_at >= ? AND started_at IS NOT NULL ORDER BY 1`, Done, since)
 	if err != nil {
 		return nil, err
 	}

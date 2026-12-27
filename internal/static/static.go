@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -80,8 +81,13 @@ type Options struct {
 	DepAges  bool // look up added npm dependencies' age (network)
 }
 
-// Diff compares two fetched artifacts; workdir receives the extracted trees.
+// Diff compares two fetched artifacts; workdir receives the extracted trees. A nil old means the
+// package has no baseline (a new package, guide §25.1 set N): everything in it counts as added.
 func Diff(old, new *fetch.Artifact, workdir string, o Options) (*Delta, error) {
+	noOld := old == nil
+	if noOld {
+		old = &fetch.Artifact{Ecosystem: new.Ecosystem, Name: new.Name}
+	}
 	d := &Delta{Ecosystem: new.Ecosystem, Name: new.Name, Old: old.Version, New: new.Version, OldKind: old.Kind, NewKind: new.Kind}
 	oldDir, newDir := filepath.Join(workdir, "old"), filepath.Join(workdir, "new")
 	for _, x := range []struct {
@@ -89,6 +95,12 @@ func Diff(old, new *fetch.Artifact, workdir string, o Options) (*Delta, error) {
 		dir string
 	}{{old, oldDir}, {new, newDir}} {
 		os.RemoveAll(x.dir)
+		if x.a.File == "" { // no baseline: an empty tree
+			if err := os.MkdirAll(x.dir, 0o755); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		sk, err := fetch.Extract(x.a.File, x.dir, x.a.Kind != "wheel", fetch.DefaultLimits)
 		if err != nil {
 			return nil, fmt.Errorf("extract %s %s: %w", x.a.Name, x.a.Version, err)
@@ -243,6 +255,9 @@ func readPkgJSON(dir string) (pkgJSON, error) {
 
 func (d *Delta) npmManifest(oldDir, newDir string, o Options) error {
 	op, err := readPkgJSON(oldDir)
+	if errors.Is(err, os.ErrNotExist) && d.Old == "" {
+		err = nil // no baseline: every hook and dependency is new
+	}
 	if err != nil {
 		return fmt.Errorf("old package.json: %w", err)
 	}

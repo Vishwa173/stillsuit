@@ -59,10 +59,11 @@ func union(ps []*Profile) map[string]set {
 
 // DiffVersions computes the behaviour delta of newRuns against baseline (and long, if given).
 // All profiles must be of the same package; envs are kept apart so a CI-only payload is not hidden
-// by dev runs of the baseline.
+// by dev runs of the baseline. No baseline at all (a new package, guide §25.1 set N) leaves every
+// env Missing: no delta, only the absolute features count.
 func DiffVersions(baseline, newRuns, long []*Profile) (*BehaviourDiff, error) {
-	if len(baseline) == 0 || len(newRuns) == 0 {
-		return nil, fmt.Errorf("need baseline and new runs (got %d, %d)", len(baseline), len(newRuns))
+	if len(newRuns) == 0 {
+		return nil, fmt.Errorf("no new-version runs")
 	}
 	d := &BehaviourDiff{Baseline: ids(baseline), New: ids(newRuns), Long: ids(long), Delta: []Change{}}
 	base, longBase := union(baseline), union(long)

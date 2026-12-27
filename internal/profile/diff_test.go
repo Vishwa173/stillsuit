@@ -1,6 +1,9 @@
 package profile
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func prof(run, variant string, feats map[string][]string) *Profile {
 	return &Profile{Run: run, Variant: variant, Features: feats}
@@ -57,5 +60,23 @@ func TestDiffVersions(t *testing.T) {
 	d, _ = DiffVersions(base, nw, long)
 	if len(d.Drift) != 2 { // sh -c ..., and the dns
 		t.Errorf("drift: %+v", d.Drift)
+	}
+}
+
+// Set N: no baseline runs at all. Every env is Missing, nothing is a delta, absolutes still count.
+func TestDiffVersionsNoBaseline(t *testing.T) {
+	nw := []*Profile{
+		{Run: "n1", Variant: "dev", Features: map[string][]string{Exec: {"install curl"}, Honey: {"npm_token -> http"}}},
+		{Run: "n2", Variant: "ci", Features: map[string][]string{Exec: {"install curl"}}},
+	}
+	d, err := DiffVersions(nil, nw, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Delta) != 0 || len(d.Absolute) != 1 || strings.Join(d.Missing, ",") != "ci,dev" {
+		t.Fatalf("%+v", d)
+	}
+	if _, err := DiffVersions(nil, nil, nil); err == nil {
+		t.Fatal("no new runs must be an error")
 	}
 }

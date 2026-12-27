@@ -49,6 +49,7 @@ $P container exists sinkhole || $P run -d --restart=always --name sinkhole \
 # static-diff scanners (guide §22). They parse package files on the VM host but never run them; the VM
 # is the boundary if a parser bug is ever exploited.
 command -v yara >/dev/null || dnf install -y -q yara
+command -v zip >/dev/null || dnf install -y -q zip   # lab/check.sh builds dataset-style encrypted zips
 [ -x /opt/semgrep/bin/semgrep ] || { python3 -m venv /opt/semgrep && /opt/semgrep/bin/pip install -q semgrep; }
 ln -sf /opt/semgrep/bin/semgrep /usr/local/bin/semgrep
 

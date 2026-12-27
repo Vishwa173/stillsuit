@@ -80,7 +80,37 @@ func (p *Pipeline) Process(ctx context.Context, j *store.Job, baseline string) (
 	if err != nil {
 		return nil, fmt.Errorf("fetch %s: %w", ver, err)
 	}
+	return p.analyse(ctx, j, oldA, newA, false)
+}
 
+// ScanArtifacts runs a job on artifacts the caller already holds (the evaluation harness: dataset
+// samples and cached registry tarballs). Both versions install from their local files, so one diff
+// never mixes a registry install with a file install. A nil oldA means no baseline (guide §25.1
+// set N): no baseline runs, so only the absolute and static rules can fire.
+func (p *Pipeline) ScanArtifacts(ctx context.Context, j *store.Job, oldA, newA *fetch.Artifact) (*Result, error) {
+	base := ""
+	if oldA != nil {
+		base = oldA.Version
+	}
+	if err := p.DB.SetBaseline(j.ID, base); err != nil {
+		return nil, err
+	}
+	return p.analyse(ctx, j, oldA, newA, true)
+}
+
+// analyse is the shared back half: static diff, sandbox runs, behaviour diff, score, report.
+func (p *Pipeline) analyse(ctx context.Context, j *store.Job, oldA, newA *fetch.Artifact, files bool) (*Result, error) {
+	eco, name, ver := newA.Ecosystem, newA.Name, newA.Version
+	baseline, baseTarget, newTarget := "", "", ""
+	if oldA != nil {
+		baseline = oldA.Version
+	}
+	if files {
+		newTarget = newA.File
+		if oldA != nil {
+			baseTarget = oldA.File
+		}
+	}
 	if err := p.DB.SetState(j.ID, store.Static); err != nil {
 		return nil, err
 	}
@@ -98,7 +128,7 @@ func (p *Pipeline) Process(ctx context.Context, j *store.Job, baseline string) (
 	if err := p.DB.SetState(j.ID, store.Sandbox); err != nil {
 		return nil, err
 	}
-	baseRuns, newRuns, err := p.sandbox(ctx, eco, name, baseline, ver)
+	baseRuns, newRuns, err := p.sandbox(ctx, eco, name, baseline, ver, baseTarget, newTarget)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +149,11 @@ func (p *Pipeline) Process(ctx context.Context, j *store.Job, baseline string) (
 		return nil, err
 	}
 	v := score.Evaluate(p.Rules, bd, sd)
-	dir := filepath.Join(p.Reports, eco, safe(name), baseline+"-"+ver)
+	pair := baseline + "-" + ver
+	if baseline == "" {
+		pair = "none-" + ver
+	}
+	dir := filepath.Join(p.Reports, eco, safe(name), pair)
 	if err := writeReport(dir, bd, sd, v); err != nil {
 		return nil, err
 	}
@@ -139,26 +173,30 @@ func (p *Pipeline) logf(format string, a ...any) {
 
 // sandbox returns the run dirs for both versions: complete stored baseline runs are reused (the
 // previous version was usually scanned as the new one last time); the new version always runs.
-func (p *Pipeline) sandbox(ctx context.Context, eco, name, base, ver string) (baseRuns, newRuns []string, err error) {
+// A target is a local artifact to install instead of name@version from the registry; base "" means
+// there is no baseline to run.
+func (p *Pipeline) sandbox(ctx context.Context, eco, name, base, ver, baseTarget, newTarget string) (baseRuns, newRuns []string, err error) {
 	reps := p.Repeats
 	if reps == 0 {
 		reps = 2
 	}
-	type task struct{ version, env string }
+	type task struct{ version, env, target string }
 	var tasks []task
 	for _, env := range Envs {
-		have, err := p.DB.Runs(eco, name, base, env)
-		if err != nil {
-			return nil, nil, err
-		}
-		for i := 0; i < len(have) && i < reps; i++ {
-			baseRuns = append(baseRuns, have[i].Dir)
-		}
-		for i := len(have); i < reps; i++ {
-			tasks = append(tasks, task{base, env})
+		if base != "" {
+			have, err := p.DB.Runs(eco, name, base, env)
+			if err != nil {
+				return nil, nil, err
+			}
+			for i := 0; i < len(have) && i < reps; i++ {
+				baseRuns = append(baseRuns, have[i].Dir)
+			}
+			for i := len(have); i < reps; i++ {
+				tasks = append(tasks, task{base, env, baseTarget})
+			}
 		}
 		for range reps {
-			tasks = append(tasks, task{ver, env})
+			tasks = append(tasks, task{ver, env, newTarget})
 		}
 	}
 	par := p.Parallel
@@ -175,7 +213,7 @@ func (p *Pipeline) sandbox(ctx context.Context, eco, name, base, ver string) (ba
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			dir, err := p.run(ctx, eco, name, t.version, t.env)
+			dir, err := p.run(ctx, eco, name, t.version, t.env, t.target)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -193,11 +231,15 @@ func (p *Pipeline) sandbox(ctx context.Context, eco, name, base, ver string) (ba
 	return baseRuns, newRuns, errors.Join(errs...)
 }
 
-// run executes one sandbox run with the runner script and records it.
-func (p *Pipeline) run(ctx context.Context, eco, name, version, env string) (string, error) {
-	target := name + "@" + version
-	if eco == "pypi" {
+// run executes one sandbox run with the runner script and records it. target is a local artifact,
+// or "" to install name@version from the registry.
+func (p *Pipeline) run(ctx context.Context, eco, name, version, env, target string) (string, error) {
+	switch {
+	case target != "":
+	case eco == "pypi":
 		target = name + "==" + version
+	default:
+		target = name + "@" + version
 	}
 	args := []string{eco, target}
 	if env == "ci" {

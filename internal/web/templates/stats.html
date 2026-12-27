@@ -1,0 +1,20 @@
+{{define "stats.html"}}{{template "head" .}}
+<h1>Stats</h1>
+<div class="grid">
+<div class="panel"><div class="muted">scans, last hour</div><div class="big">{{.S.DoneInWindow}}</div></div>
+<div class="panel"><div class="muted">median scan time</div><div class="big">{{printf "%.0f" .S.MedianScanSecs}} s</div></div>
+<div class="panel"><div class="muted">queue depth</div><div class="big">{{index .S.States "queued"}}</div></div>
+<div class="panel"><div class="muted">releases seen</div><div class="big">{{.S.Releases}}</div></div>
+<div class="panel"><div class="muted">sandbox runs</div><div class="big">{{.Runs}}</div></div>
+<div class="panel"><div class="muted">runs with dropped events</div><div class="big">{{.Dropped}}</div><div class="muted">{{printf "%.2f" (pct .Dropped .Runs)}}%</div></div>
+</div>
+<h2>Scans per hour, last 24 h</h2>
+<div class="panel"><div class="bars">{{range .Hours}}<div style="height:{{width .Count $.MaxHour}}%" title="{{.Hour.Format "Jan 2 15:00"}} UTC: {{.Count}}"></div>{{end}}</div>
+<p class="muted">peak {{.MaxHour}} per hour; hover a bar for its hour</p></div>
+<h2>Jobs by state</h2>
+<table><tr><th>state</th><th class="n">jobs</th></tr>{{range .States}}<tr><td>{{.}}</td><td class="n">{{index $.S.States .}}</td></tr>{{end}}</table>
+<h2>Verdicts by tier</h2>
+{{if .TierCounts}}<table><tr><th>tier</th><th class="n">verdicts</th></tr>{{range .Tiers}}<tr><td><span class="tier {{.}}">{{.}}</span></td><td class="n">{{index $.TierCounts .}}</td></tr>{{end}}</table>
+{{else if .HiddenCount}}<p class="muted">Hidden: this evaluation database has test-split verdicts (`stillsuit serve -final` on Day 11).</p>
+{{else}}<p class="muted">No verdicts yet.</p>{{end}}
+{{template "foot"}}{{end}}

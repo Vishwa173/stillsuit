@@ -14,9 +14,10 @@ commands:
   watch    follow registry feeds, triage, queue and scan new releases (systemd: stillsuit-watch)
   status   queue, recent verdicts and failures
   watchlist  build the top-npm / top-PyPI watch-lists
+  dataset  build the evaluation sets H/N/B and freeze their dev/test splits
   rescore  re-run scoring over stored profiles
-  eval     run the evaluation datasets
-  serve    start the dashboard
+  eval     run the evaluation sets in the sandbox (run) and show progress (status)
+  serve    the dashboard on localhost (feed, release pages, stats)
   honey    plant honeytokens / match them in sinkhole logs (used by lab/run.sh)
   trace    print tracer events for given cgroup IDs (debugging; needs root)
   tracerd  the VM-wide tracer daemon (systemd: stillsuit-tracerd)
@@ -32,10 +33,11 @@ func main() {
 		os.Exit(2)
 	}
 	switch os.Args[1] {
-	case "tracerd", "tracectl", "profile", "static", "diff", "score", "scan", "watch", "status", "watchlist":
+	case "tracerd", "tracectl", "profile", "static", "diff", "score", "scan", "watch", "status", "watchlist",
+		"dataset", "eval", "serve":
 		cmd := map[string]func([]string) error{"tracerd": tracerdCmd, "tracectl": tracectlCmd, "profile": profileCmd,
 			"static": staticCmd, "diff": diffCmd, "score": scoreCmd, "scan": scanCmd, "watch": watchCmd,
-			"status": statusCmd, "watchlist": watchlistCmd}[os.Args[1]]
+			"status": statusCmd, "watchlist": watchlistCmd, "dataset": datasetCmd, "eval": evalCmd, "serve": serveCmd}[os.Args[1]]
 		if err := cmd(os.Args[2:]); err != nil {
 			fmt.Fprintf(os.Stderr, "stillsuit %s: %v\n", os.Args[1], err)
 			os.Exit(1)
@@ -50,7 +52,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "stillsuit honey:", err)
 			os.Exit(1)
 		}
-	case "rescore", "eval", "serve":
+	case "rescore":
 		fmt.Fprintf(os.Stderr, "stillsuit %s: not implemented yet\n", os.Args[1])
 		os.Exit(1)
 	default:

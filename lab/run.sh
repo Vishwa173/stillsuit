@@ -6,7 +6,7 @@
 #   output.log   what the analysis printed         meta.json    run facts
 #   home/        the honeytoken home after the run  honey.json   planted secrets (+ honey.env)
 #   net-http.jsonl / net-dns.log  this run's sinkhole traffic   honey-hits.json  matcher output
-#   events.jsonl  eBPF events for the run's cgroup (from tracerd)   trace.log  tracerd's unwatch reply (drops)
+#   events.jsonl.gz  eBPF events for the run's cgroup (from tracerd), gzipped after profiling   trace.log  tracerd's unwatch reply (drops)
 #   profile.json  normalised behaviour profile (§21)
 set -euo pipefail
 stillsuit=$(dirname "$0")/../bin/stillsuit           # make lab-build
@@ -97,4 +97,9 @@ cat >"$dir/meta.json" <<JSON
  "exit":$rc,"ms":$ms,"http_requests":$(wc -l <"$dir/net-http.jsonl"),"dns_queries":$(grep -c query "$dir/net-dns.log" || true),"honey_hits":$hits,"events":$(wc -l <"$dir/events.jsonl"),"dropped":${dropped:-null}}
 JSON
 "$stillsuit" profile -q -sensitive "$(dirname "$0")/../rules/sensitive-paths.yaml" "$dir"
-echo "$dir (exit $rc, ${ms}ms, events $(wc -l <"$dir/events.jsonl"), dropped ${dropped:-?}, honeytoken hits: $hits)"
+events=$(wc -l <"$dir/events.jsonl")
+# compact (~3.7 MB -> ~0.2 MB a run): the package caches in home/ aren't evidence (every write into
+# them is in the events and the profile), and raw events compress ~10x; the profile reader reads .gz
+rm -rf "$dir/home/.npm/_cacache" "$dir/home/.cache/pip"
+gzip -f "$dir/events.jsonl"
+echo "$dir (exit $rc, ${ms}ms, events $events, dropped ${dropped:-?}, honeytoken hits: $hits)"

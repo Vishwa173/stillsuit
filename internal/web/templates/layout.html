@@ -1,0 +1,33 @@
+{{define "head"}}<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+{{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}}">{{end}}
+<title>{{.Title}} · Stillsuit</title>
+<style>
+:root{--fg:#1d2330;--muted:#5d6675;--line:#dfe3ea;--bg:#fff;--panel:#f6f7f9;--add:#e6f4ea;--addfg:#155d27;--gone:#8a919c;
+ --malicious:#b3261e;--suspicious:#b35c00;--review:#7a6a00;--clean:#2e6b3a}
+@media (prefers-color-scheme:dark){:root{--fg:#e3e6eb;--muted:#9aa3b0;--line:#323946;--bg:#14171c;--panel:#1b1f26;
+ --add:#16321f;--addfg:#8fd6a3;--gone:#6b7380;--malicious:#ff8a80;--suspicious:#ffb366;--review:#e0d060;--clean:#8fd6a3}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,sans-serif;color:var(--fg);background:var(--bg)}
+header{display:flex;gap:1.5rem;align-items:baseline;padding:.8rem 1.5rem;border-bottom:1px solid var(--line)}
+header b{font-size:16px}header a{color:var(--muted);text-decoration:none}header a.on{color:var(--fg);font-weight:600}
+main{padding:1rem 1.5rem;max-width:1400px}h1{font-size:20px;margin:.2rem 0 .6rem}h2{font-size:16px;margin:1.4rem 0 .5rem}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.3rem .6rem;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:500;font-size:12px}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+a{color:inherit}code,.mono{font:12.5px ui-monospace,monospace}.muted{color:var(--muted)}
+.tier{font-weight:600;text-transform:uppercase;font-size:11.5px;letter-spacing:.04em}
+.tier.malicious{color:var(--malicious)}.tier.suspicious{color:var(--suspicious)}.tier.review{color:var(--review)}.tier.clean{color:var(--clean)}
+.pills a{display:inline-block;padding:.15rem .6rem;margin-right:.3rem;border:1px solid var(--line);border-radius:999px;text-decoration:none;color:var(--muted)}
+.pills a.on{color:var(--fg);border-color:var(--fg)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.8rem 1rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.8rem}.big{font-size:22px;font-weight:600}
+.add{background:var(--add);color:var(--addfg)}.gone{color:var(--gone);text-decoration:line-through}
+.side td{width:50%;font:12.5px ui-monospace,monospace;word-break:break-all}
+ul.tree,ul.tree ul{list-style:none;margin:0;padding-left:1.2rem;border-left:1px solid var(--line)}ul.tree{padding-left:.4rem}
+ul.tree li{padding:.1rem 0;font:12.5px ui-monospace,monospace;word-break:break-all}
+.bars{display:flex;align-items:flex-end;gap:3px;height:120px}.bars div{flex:1;background:var(--clean);min-height:1px}
+.report{max-width:1000px}.report pre{white-space:pre-wrap}.report table{width:auto}
+</style></head><body>
+<header><b>Stillsuit</b><a href="/" {{if eq .Title "Feed"}}class="on"{{end}}>Feed</a><a href="/stats" {{if eq .Title "Stats"}}class="on"{{end}}>Stats</a>
+{{if .HiddenCount}}<span class="muted">{{.HiddenCount}} test-split verdicts hidden</span>{{end}}</header><main>
+{{end}}
+{{define "foot"}}</main></body></html>{{end}}

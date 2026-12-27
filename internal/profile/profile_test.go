@@ -1,8 +1,11 @@
 package profile
 
 import (
+	"bytes"
+	"compress/gzip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -153,6 +156,30 @@ func TestBuild(t *testing.T) {
 	}
 	if p.Counters.FailedExec != 1 || p.Counters.Execs != 3 || p.Counters.MaxDepth != 3 || p.Package != "@acme/colors" {
 		t.Errorf("counters %+v package %q", p.Counters, p.Package)
+	}
+}
+
+// run.sh gzips events.jsonl after profiling; rebuilding from the .gz must give the same profile
+// (a silent empty profile would score clean).
+func TestBuildGzippedEvents(t *testing.T) {
+	sens, _ := NewGlobs([]string{"~/.npmrc", "~/.aws/**", "~/.claude/**"})
+	dir := writeRun(t, events)
+	want, err := Build(dir, sens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	gz.Write([]byte(events))
+	gz.Close()
+	os.WriteFile(filepath.Join(dir, "events.jsonl.gz"), buf.Bytes(), 0o644)
+	os.Remove(filepath.Join(dir, "events.jsonl"))
+	got, err := Build(dir, sens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Features, want.Features) || got.Counters != want.Counters || got.Counters.Events == 0 {
+		t.Fatalf("gzipped events gave a different profile:\n%+v\n%+v", got.Counters, want.Counters)
 	}
 }
 

@@ -73,10 +73,10 @@ d=$("$(dirname "$0")/run.sh" npm @stillsuit-fixtures/beacon@1.0.0 | cut -d' ' -f
 wait $noise
 res=$(python3 - "$d" <<'PY'
 
-import json, sys
+import gzip, json, sys
 d = sys.argv[1]
 m = json.load(open(d + "/meta.json"))
-ev = [json.loads(l) for l in open(d + "/events.jsonl")]
+ev = [json.loads(l) for l in gzip.open(d + "/events.jsonl.gz", "rt")]
 def check(cond, msg): print(("PASS " if cond else "FAIL ") + msg)
 check(len(ev) > 100, f"tracer recorded {len(ev)} events")
 check({e["cgroup"] for e in ev} == {m["cgroup_id"]}, "every event is from the run's cgroup")
@@ -149,13 +149,64 @@ $B watch -db $t/s.db -reports $t/r -stats $t/stats.jsonl -no-npm -no-pypi -poll 
 sleep 2; pkg $ver; FIXTURES=$t/fx NPM_ONLY=1 lab/publish-fixtures.sh >/dev/null 2>&1
 for _ in $(seq 120); do grep -q "^VERDICT npm:@stillsuit-fixtures/feedtest@$ver" $t/watch.log && break; sleep 2; done
 grep -q "^queued npm:@stillsuit-fixtures/feedtest@$ver" $t/watch.log && ok "watcher queued $ver from the feed" || bad "not queued: $(tail -3 $t/watch.log)"
-grep -q "^VERDICT npm:@stillsuit-fixtures/feedtest@$ver 1.0.0 -> $ver: clean" $t/watch.log &&
-  ok "feed -> report unattended: feedtest 1.0.0 -> $ver clean" || bad "no clean verdict: $(tail -3 $t/watch.log)"
-[ -s "$t/r/npm/@stillsuit-fixtures_feedtest/1.0.0-$ver/report.md" ] && ok "report.md written by the watcher" || bad "no report.md"
+# the baseline is whichever feedtest version came before (earlier check runs leave theirs in Verdaccio)
+grep -q "^VERDICT npm:@stillsuit-fixtures/feedtest@$ver 1\.0\.[0-9]* -> $ver: clean" $t/watch.log &&
+  ok "feed -> report unattended: feedtest -> $ver clean" || bad "no clean verdict: $(tail -3 $t/watch.log)"
+ls $t/r/npm/@stillsuit-fixtures_feedtest/*-$ver/report.md >/dev/null 2>&1 && ok "report.md written by the watcher" || bad "no report.md"
 kill -TERM $wpid; wait $wpid 2>/dev/null || true
 grep -q "^stopping" $t/watch.log && ok "SIGTERM: watcher stopped cleanly" || bad "watcher didn't stop cleanly"
 grep -q '"jobs"' $t/stats.jsonl && ok "stats line written (soak log)" || bad "no stats line"
 $B status -db $t/s.db | grep -q "feedtest" && ok "stillsuit status lists the verdict" || bad "status: $($B status -db $t/s.db | head -3)"
+rm -rf $t
+
+echo "--- day 8: evaluation path (dataset-style zips, file installs, no baseline, hidden test split), dashboard"
+t=$(mktemp -d); B=bin/stillsuit; reg=$(cat /var/lib/stillsuit/registry-host)
+# a fixture packed the way the Datadog dataset stores samples: <date>-<name>-v<ver>/package/..., zip -P infected
+mkzip() { # name version -> repo-relative sample path
+  local dirn=${1//\//@} file=${1//\//_} base=$(basename "$1") z=$t/z/$RANDOM
+  local rel=samples/npm/compromised_lib/$dirn/$2/2026-12-27-$file-v$2.zip
+  mkdir -p "$z/2026-12-27-$base-v$2" "$t/ds/$(dirname "$rel")"
+  curl -sf "http://$reg:4873/$1/-/$base-$2.tgz" | tar xz -C "$z/2026-12-27-$base-v$2"
+  (cd "$z" && zip -q -r -P infected "$t/ds/$rel" .)
+  echo "$rel"
+}
+split() { # file set rows...: writes a split file in the frozen format
+  local f=$1; shift
+  { echo "# check.sh"; printf 'id\tset\teco\tname\tversion\tbaseline\tgroup\tdate\tsplit\tsample\n'; printf '%s\n' "$@"; } >"$f"
+}
+mkdir -p $t/sp $t/spn
+hz=$(mkzip @stillsuit-fixtures/beacon 1.0.0); nz=$(mkzip @stillsuit-fixtures/exfil-https 1.0.1)
+split $t/sp/H.tsv "H-0001	H	npm	@stillsuit-fixtures/beacon	1.0.0	0.9.0	lab	2026-12-27	dev	$hz"
+split $t/sp/B.tsv "B-0001	B	npm	@stillsuit-fixtures/clean	1.0.1	1.0.0	lab	2026-12-27	test	" \
+                  "B-0002	B	pypi	stillsuit-fixture-clean	1.0.1	1.0.0	lab	2026-12-27	dev	"
+split $t/spn/N.tsv "N-0001	N	npm	@stillsuit-fixtures/exfil-https	1.0.1		lab	2026-12-27	dev	$nz"
+E="-reports $t/r -samples $t/ds -tmp $t/tmp"
+$B eval run -db $t/e.db -splits $t/sp -sets H,B $E >$t/eval.log 2>&1 && ok "eval run H,B: queue drained" || bad "eval run: $(tail -3 $t/eval.log)"
+$B eval run -db $t/n.db -splits $t/spn -sets N $E >>$t/eval.log 2>&1 && ok "eval run N (no baseline)" || bad "eval run N: $(tail -3 $t/eval.log)"
+st=$($B eval status -db $t/e.db); stn=$($B eval status -db $t/n.db); fin=$($B eval status -db $t/e.db -final)
+grep -q "^H   dev   done 1 .*recall 100.0%" <<<"$st" && ok "hijack from an encrypted zip (file install vs registry tarball): flagged" || bad "H: $st"
+grep -q "^N   dev   done 1 .*recall 100.0%" <<<"$stn" && ok "new package, no baseline: flagged by absolute + static rules" || bad "N: $stn"
+grep -q "^B   test  done 1 .*hidden (test split)" <<<"$st" && ok "test-split verdict hidden by eval status" || bad "test split shown: $st"
+grep -q "^B   dev   done 1 .*FPR 0.0%" <<<"$st" && grep -q "^B   test  done 1 .*FPR 0.0%" <<<"$fin" &&
+  ok "benign pairs clean (npm + PyPI sdist from file); -final reveals test" || bad "B: $fin"
+grep -q "H-0001 npm @stillsuit-fixtures/beacon 0.9.0 -> 1.0.0: malicious" $t/eval.log && ! grep -q "B-0001 .*-> 1.0.1: clean" $t/eval.log &&
+  ok "eval log: dev tiers shown, test tiers not" || bad "eval log: $(grep EVAL $t/eval.log)"
+[ -d $t/tmp ] && [ -z "$(ls -A $t/tmp)" ] && ok "decrypted samples removed after each job" || bad "left in tmp: $(ls $t/tmp)"
+rd=$(ls -td /var/lib/stillsuit/runs/*/ | head -1)
+[ -s "$rd/events.jsonl.gz" ] && [ ! -e "$rd/events.jsonl" ] && [ ! -e "$rd/home/.npm/_cacache" ] && [ ! -e "$rd/home/.cache/pip" ] &&
+  ok "run dir compacted: events gzipped, package caches gone ($(du -sk "$rd" | cut -f1) KB)" || bad "not compacted: $rd"
+$B serve -db $t/e.db -addr 127.0.0.1:18080 >$t/serve.log 2>&1 & spid=$!
+sleep 1; j=$(curl -sf http://127.0.0.1:18080/ | grep -o '/job/[0-9]*">@stillsuit-fixtures/beacon' | head -1 | cut -d'"' -f1)
+p=$(curl -sf "http://127.0.0.1:18080$j")
+grep -q 'tier malicious">malicious<' <<<"$p" && grep -q '<td class="add">' <<<"$p" && grep -q '<ul class="tree">' <<<"$p" &&
+  ok "dashboard release page: verdict, side-by-side diff, process tree" || bad "release page $j: $(head -c 300 <<<"$p")"
+curl -sf http://127.0.0.1:18080/stats | grep -q "Scans per hour" && ok "dashboard stats page" || bad "stats page"
+pg=$(curl -sf "http://127.0.0.1:18080/?tier=clean")
+grep -q "stillsuit-fixture-clean<" <<<"$pg" && ! grep -q "stillsuit-fixtures/clean<" <<<"$pg" &&
+  ok "tier filter lists dev verdicts, not test-split ones" || bad "tier filter: $(grep -o 'fixture[^<]*<' <<<"$pg")"
+kill $spid; wait $spid 2>/dev/null
+v=$(timeout 5 $B serve -addr 0.0.0.0:18081 2>&1); grep -q "must be a loopback address" <<<"$v" &&
+  ok "serve refuses non-loopback addresses" || bad "serve -addr 0.0.0.0: $v"
 rm -rf $t
 
 [ $fail = 0 ] && echo "ALL CHECKS PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

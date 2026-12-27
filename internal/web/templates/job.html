@@ -1,0 +1,25 @@
+{{define "job.html"}}{{template "head" .}}
+{{with .Job}}<h1>{{.Name}} <span class="muted">{{.Eco}} {{if .Baseline}}{{.Baseline}}{{else}}(no baseline){{end}} → {{.Version}}</span></h1>
+<div class="grid">
+<div class="panel"><div class="muted">verdict</div>{{if $.Hidden}}<div class="big muted">hidden</div><div class="muted">test split</div>
+{{else if .Verdict}}<div class="big tier {{.Verdict.Tier}}">{{.Verdict.Tier}}</div><div>score {{printf "%.1f" .Verdict.Score}}</div>
+{{else}}<div class="big">{{.State}}</div>{{end}}</div>
+<div class="panel"><div class="muted">job</div><div class="big">#{{.ID}}</div><div>{{.State}}, attempt {{.Attempts}}{{if $.Item}} · {{$.Item}}{{end}}</div></div>
+<div class="panel"><div class="muted">timing</div><div>queued {{ago .Created}}</div><div>started {{ago .Started}}</div><div>finished {{ago .Finished}}</div></div>
+{{if .Verdict}}<div class="panel"><div class="muted">rules</div><div class="mono">{{short .Verdict.RulesSHA 12}}</div></div>{{end}}
+</div>
+{{if .Err}}<h2>Error</h2><pre class="panel mono">{{.Err}}</pre>{{end}}
+{{end}}
+{{if .Envs}}<h2>Behaviour, side by side</h2>
+<p class="muted">Union of each side's runs. <span class="add">Highlighted</span> features only the new version showed; <span class="gone">struck</span> ones only the baseline did.</p>
+{{range .Envs}}<h2>{{.Env}} <span class="muted">· baseline {{.BaseRuns}} runs, new {{.Runs}} runs{{if .NoBaseline}} · no baseline: only absolute rules apply{{end}}</span></h2>
+{{if .Kinds}}<table class="side"><tr><th>baseline</th><th>new version</th></tr>
+{{range .Kinds}}<tr><th colspan="2">{{.Kind}}{{if .Added}} · {{.Added}} new{{end}}</th></tr>
+{{range .Features}}<tr><td class="{{if and .InBase (not .InNew)}}gone{{end}}">{{if .InBase}}{{.Name}}{{end}}</td><td class="{{if and .InNew (not .InBase)}}add{{end}}">{{if .InNew}}{{.Name}}{{end}}</td></tr>{{end}}{{end}}
+</table>{{else}}<p class="muted">No features on either side.</p>{{end}}{{end}}{{end}}
+{{if .Tree}}<h2>Process tree <span class="muted">· run {{.TreeRun}}{{if .TreeTruncated}} · truncated at 400 processes{{end}}</span></h2>
+<div class="panel"><ul class="tree">{{range .Tree}}{{template "proc" .}}{{end}}</ul></div>{{end}}
+{{if .Report}}<h2>Report</h2><div class="report">{{.Report}}</div>{{end}}
+{{template "foot"}}{{end}}
+{{define "proc"}}<li><span class="muted">{{.Phase}} {{.PID}}</span> {{short .Cmd 220}}{{if .Opens}} <span class="muted">· {{.Opens}} opens</span>{{end}}{{range .Connects}} <span class="add">→ {{.}}</span>{{end}}
+{{if .Children}}<ul>{{range .Children}}{{template "proc" .}}{{end}}</ul>{{end}}</li>{{end}}

@@ -1,0 +1,17 @@
+{{define "feed.html"}}{{template "head" .}}
+<h1>Verdicts</h1>
+<p class="pills"><a href="/" {{if not .Tier}}class="on"{{end}}>all</a>{{range .Tiers}}<a href="/?tier={{.}}" {{if eq $.Tier .}}class="on"{{end}}>{{.}}</a>{{end}}</p>
+<h2>Queue</h2>
+<p class="muted">{{range $k, $v := .States}}{{$k}} {{$v}} · {{end}}refreshes every 15 s</p>
+{{if .Active}}<table><tr><th>job</th><th>release</th><th>state</th><th>since</th><th class="n">priority</th></tr>
+{{range .Active}}<tr><td><a href="/job/{{.JobID}}">#{{.JobID}}</a></td><td><span class="muted">{{.Eco}}</span> {{.Name}} {{.Version}}</td>
+<td>{{.State}}</td><td>{{ago .Since}}</td><td class="n">{{printf "%.1f" .Priority}}</td></tr>{{end}}</table>
+{{else}}<p class="muted">Nothing queued.</p>{{end}}
+<h2>Latest verdicts</h2>
+{{if .Rows}}<table><tr><th>tier</th><th class="n">score</th><th>release</th><th>rules</th><th>scored</th></tr>
+{{range .Rows}}<tr>
+{{if .Hidden}}<td class="muted">hidden</td><td class="n muted">–</td>{{else}}<td><span class="tier {{.Tier}}">{{.Tier}}</span></td><td class="n">{{printf "%.1f" .Score}}</td>{{end}}
+<td><a href="/job/{{.JobID}}">{{.Name}}</a> <span class="muted">{{.Eco}} {{if .Baseline}}{{.Baseline}}{{else}}(none){{end}} → {{.Version}}{{if .Item}} · {{.Item}}{{end}}</span></td>
+<td class="mono">{{range $i, $r := .Rules}}{{if $i}}, {{end}}{{$r}}{{end}}</td><td>{{ago .At}}</td></tr>{{end}}</table>
+{{else}}<p class="muted">No verdicts{{if .Tier}} in this tier{{end}} yet.</p>{{end}}
+{{template "foot"}}{{end}}

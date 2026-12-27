@@ -67,12 +67,13 @@ func Extract(file, dest string, stripTop bool, lim Limits) ([]Skipped, error) {
 }
 
 type extractor struct {
-	dest    string
-	strip   bool
-	lim     Limits
-	total   int64
-	files   int
-	skipped []Skipped
+	password []byte // for encrypted zip entries (ExtractSample)
+	dest     string
+	strip    bool
+	lim      Limits
+	total    int64
+	files    int
+	skipped  []Skipped
 }
 
 func (x *extractor) skip(name, why string) { x.skipped = append(x.skipped, Skipped{name, why}) }
@@ -192,7 +193,15 @@ func (x *extractor) zip(file string) error {
 		if !ok {
 			continue
 		}
-		rc, err := zf.Open()
+		var rc io.ReadCloser
+		if zf.Flags&1 != 0 {
+			if x.password == nil {
+				return fmt.Errorf("%s: encrypted entry", zf.Name)
+			}
+			rc, err = openEncrypted(zf, x.password)
+		} else {
+			rc, err = zf.Open()
+		}
 		if err != nil {
 			return err
 		}

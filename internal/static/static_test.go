@@ -169,3 +169,19 @@ func TestWalkDistInfo(t *testing.T) {
 		t.Fatalf("%v", m)
 	}
 }
+
+// Set N (guide §25.1): a new package has no baseline, so its hooks and files all count as added.
+func TestDiffNoBaseline(t *testing.T) {
+	nw := map[string]string{
+		"package.json": `{"name":"typo","version":"1.0.0","scripts":{"postinstall":"node i.js"},"dependencies":{"x":"1"}}`,
+		"i.js":         `require("child_process").exec("curl http://x.invalid")`,
+	}
+	newA := &fetch.Artifact{Ecosystem: "npm", Name: "typo", Version: "1.0.0", Kind: "npm-tgz", File: tgz(t, nw), Size: 99}
+	d, err := Diff(nil, newA, t.TempDir(), Options{Rules: rules(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Old != "" || d.ScriptsAdded["postinstall"] != "node i.js" || len(d.DepsAdded) != 1 || len(d.FilesAdded) != 2 {
+		t.Fatalf("%+v", d)
+	}
+}

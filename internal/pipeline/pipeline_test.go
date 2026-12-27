@@ -42,7 +42,7 @@ func TestSandboxReusesBaselineRuns(t *testing.T) {
 	p := &Pipeline{DB: db, RunScript: fakeRunner(t, root), Parallel: 2}
 	ctx := context.Background()
 
-	base, nw, err := p.sandbox(ctx, "npm", "acme", "1.0.0", "1.0.1")
+	base, nw, err := p.sandbox(ctx, "npm", "acme", "1.0.0", "1.0.1", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestSandboxReusesBaselineRuns(t *testing.T) {
 		t.Fatalf("first scan runs both versions: base %d new %d", len(base), len(nw))
 	}
 	// next release: 1.0.1's runs from the last scan are the baseline now
-	base2, nw2, err := p.sandbox(ctx, "npm", "acme", "1.0.1", "1.0.2")
+	base2, nw2, err := p.sandbox(ctx, "npm", "acme", "1.0.1", "1.0.2", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,5 +71,37 @@ func TestSandboxReusesBaselineRuns(t *testing.T) {
 	db.AddRun(store.Run{ID: "bad", Ecosystem: "npm", Name: "acme", Version: "1.0.2", Env: "dev", Dir: "/x", Dropped: -1})
 	if rs, _ := db.Runs("npm", "acme", "1.0.2", "dev"); len(rs) != 2 {
 		t.Fatalf("runs %+v", rs)
+	}
+}
+
+// The evaluation installs from local files, and set N has no baseline at all.
+func TestSandboxFilesAndNoBaseline(t *testing.T) {
+	root := t.TempDir()
+	db, err := store.Open(filepath.Join(root, "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p := &Pipeline{DB: db, RunScript: fakeRunner(t, root), Parallel: 2}
+	ctx := context.Background()
+
+	base, nw, err := p.sandbox(ctx, "pypi", "acme", "1.0", "1.1", "/c/acme-1.0.tar.gz", "/s/acme-1.1.tar.gz")
+	if err != nil || len(base) != 4 || len(nw) != 4 {
+		t.Fatalf("files: base %d new %d, %v", len(base), len(nw), err)
+	}
+	base, nw, err = p.sandbox(ctx, "npm", "typo", "", "0.0.1", "", "/s/sample.tgz")
+	if err != nil || len(base) != 0 || len(nw) != 4 {
+		t.Fatalf("no baseline: base %d new %d, %v", len(base), len(nw), err)
+	}
+	calls, _ := os.ReadFile(filepath.Join(root, "calls"))
+	lines := strings.Split(strings.TrimSpace(string(calls)), "\n")
+	slices.Sort(lines)
+	want := []string{
+		"npm /s/sample.tgz", "npm /s/sample.tgz", "npm /s/sample.tgz --ci", "npm /s/sample.tgz --ci",
+		"pypi /c/acme-1.0.tar.gz", "pypi /c/acme-1.0.tar.gz", "pypi /c/acme-1.0.tar.gz --ci", "pypi /c/acme-1.0.tar.gz --ci",
+		"pypi /s/acme-1.1.tar.gz", "pypi /s/acme-1.1.tar.gz", "pypi /s/acme-1.1.tar.gz --ci", "pypi /s/acme-1.1.tar.gz --ci",
+	}
+	if !slices.Equal(lines, want) {
+		t.Fatalf("runner args:\n%s", strings.Join(lines, "\n"))
 	}
 }

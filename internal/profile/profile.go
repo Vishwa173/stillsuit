@@ -5,8 +5,10 @@ package profile
 
 import (
 	"bufio"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -371,16 +373,34 @@ func readJSON(file string, v any) error {
 }
 
 // scanLines calls fn for each line; a missing file is no lines.
+// scanLines calls fn per line of file, or of file.gz when only the compressed copy exists (run.sh
+// gzips events.jsonl once the profile is built). Neither existing is not an error: a run with no
+// network has no sinkhole log.
 func scanLines(file string, fn func(string)) error {
+	var r io.Reader
 	f, err := os.Open(file)
 	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
+		f, err = os.Open(file + ".gz")
+		if os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		gz, err := gzip.NewReader(f)
+		if err != nil {
+			return fmt.Errorf("%s.gz: %w", file, err)
+		}
+		defer gz.Close()
+		r = gz
+	} else if err != nil {
 		return err
+	} else {
+		defer f.Close()
+		r = f
 	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
+	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 8<<20)
 	for sc.Scan() {
 		fn(sc.Text())

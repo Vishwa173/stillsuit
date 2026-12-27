@@ -1,0 +1,17 @@
+# Evaluation runs (guide §25): every item of the frozen splits through the sandbox pipeline, into
+# /var/lib/stillsuit/eval.db. Installed and started by lab/eval.sh from a frozen copy in
+# /opt/stillsuit-eval, so editing rules mid-run can't mix two rule versions in one evaluation.
+# Exits by itself when the queue is empty; restarts after a crash and resumes (jobs are in SQLite).
+[Unit]
+Description=Stillsuit evaluation runs
+After=network-online.target stillsuit-tracerd.service
+Wants=network-online.target
+Requires=stillsuit-tracerd.service
+
+[Service]
+WorkingDirectory=/opt/stillsuit-eval
+ExecStart=/opt/stillsuit-eval/bin/stillsuit eval run -workers 2 -j 2
+KillMode=mixed
+TimeoutStopSec=15min
+Restart=on-failure
+RestartSec=60
