@@ -230,4 +230,15 @@ v=$($B eval score -db $t/e.db -splits $t/sp -split test 2>&1); grep -q "add -fin
   ok "eval score refuses the test split without -final" || bad "test split scored: $v"
 rm -rf $t
 
+echo "--- day 12: BPF LSM file_open (TOCTOU fix); full gate: make lab-fixtures lab-determinism"
+grep -qw bpf /sys/kernel/security/lsm && ok "bpf is an active LSM ($(cat /sys/kernel/security/lsm))" || bad "bpf not in /sys/kernel/security/lsm"
+v=$(lab/toctou.sh 2>&1)
+read -r _ pairs secret right wrong <<<"$(grep ^race <<<"$v")"
+[ "${secret:-0}" -gt 0 ] && ok "race: kernel opened /tmp/secret $secret times; openat tracepoint logged another path for $wrong of them; file_open logged all" ||
+  bad "race: $v"
+grep -q "^evade - /tmp/secret$" <<<"$v" && ok "path in an untouched mmap page: tracepoint sees nothing, file_open sees /tmp/secret" || bad "evade: $(grep ^evade <<<"$v")"
+grep -q "^backing 0$" <<<"$v" && ok "overlayfs backing-file opens filtered in the kernel" || bad "backing: $(grep ^backing <<<"$v")"
+fo=$(zcat "$(ls -td /var/lib/stillsuit/runs/*/ | head -1)events.jsonl.gz" | grep -c '"type":"file_open"' || true)
+[ "$fo" -gt 0 ] && ok "sandbox runs record file_open events ($fo in the last run)" || bad "no file_open events in the last run"
+
 [ $fail = 0 ] && echo "ALL CHECKS PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

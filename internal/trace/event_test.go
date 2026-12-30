@@ -44,3 +44,11 @@ func TestDecodeOpenRelative(t *testing.T) {
 		t.Fatalf("got %+v", e)
 	}
 }
+
+func TestDecodeFileOpen(t *testing.T) {
+	r := &tracerEvent{Type: EvFileOpen, Dfd: AtFDCWD, Flags: 0x8002}
+	put(r.Path[:], "/home/dev/.bashrc")
+	if e := decode(r); e.Type != "file_open" || e.Path != "/home/dev/.bashrc" || e.Flags != 0x8002 || e.DFD != 0 {
+		t.Fatalf("got %+v", e)
+	}
+}

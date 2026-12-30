@@ -191,3 +191,32 @@ func TestDiff(t *testing.T) {
 		t.Fatalf("%v %v", onlyA, onlyB)
 	}
 }
+
+// Day 12: with the BPF LSM hook, file_open is what the kernel actually opened. A TOCTOU swap makes
+// the openat tracepoint see a harmless path while the kernel opens ~/.npmrc: the read still shows.
+// Relative writes are resolved by file_open, so the unresolved "rel:" feature is not kept.
+func TestBuildFileOpen(t *testing.T) {
+	ev := `{"type":"exec","pid":10,"ppid":5,"comm":"sh","path":"/bin/true","args":["stillsuit-phase","install"]}
+{"type":"open","pid":12,"ppid":11,"comm":"node","path":"/tmp/harmless","flags":0}
+{"type":"file_open","pid":12,"ppid":11,"comm":"node","path":"/home/dev/.npmrc","flags":32768}
+{"type":"open","pid":12,"ppid":11,"comm":"node","path":"../../home/dev/.bashrc","flags":1089,"dfd":-100}
+{"type":"file_open","pid":12,"ppid":11,"comm":"node","path":"/home/dev/.bashrc","flags":1091}
+{"type":"file_open","pid":12,"ppid":11,"comm":"node","path":"/work/app/node_modules/@acme/colors/x (deleted)","flags":2}
+{"type":"open","pid":12,"ppid":11,"comm":"node","path":"/home/dev/.aws/config","flags":0}
+`
+	sens, _ := NewGlobs([]string{"~/.npmrc", "~/.aws/**"})
+	p, err := Build(writeRun(t, ev), sens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the failed attempt on ~/.aws/config (no file_open) is still a feature: probing counts
+	if got := strings.Join(p.Features[SensitiveRead], "|"); got != "install ~/.aws/config|install ~/.npmrc" {
+		t.Errorf("sensitive_read %q", got)
+	}
+	if got := strings.Join(p.Features[WriteOutside], "|"); got != "install ~/.bashrc" {
+		t.Errorf("write_outside %q", got)
+	}
+	if p.Counters.Opens != 3 || p.Counters.FileOpens != 3 {
+		t.Errorf("counters %+v", p.Counters)
+	}
+}

@@ -7,10 +7,11 @@ import (
 
 // Event types, matching enum in bpf/tracer.bpf.c.
 const (
-	EvExec    = 1
-	EvOpen    = 2
-	EvConnect = 3
-	EvExecRet = 4 // exit of execve/execveat; Ret is its return value
+	EvExec     = 1
+	EvOpen     = 2
+	EvConnect  = 3
+	EvExecRet  = 4 // exit of execve/execveat; Ret is its return value
+	EvFileOpen = 5 // BPF LSM file_open: the file the kernel opened (absolute path, no TOCTOU)
 )
 
 // AtFDCWD is the dirfd value meaning "relative to the current directory".
@@ -20,13 +21,13 @@ const AtFDCWD = -100
 type Event struct {
 	TS     uint64 `json:"ts"` // ns since boot (bpf_ktime_get_ns)
 	Cgroup uint64 `json:"cgroup"`
-	Type   string `json:"type"` // exec | exec_ret | open | connect
+	Type   string `json:"type"` // exec | exec_ret | open | file_open | connect
 	PID    uint32 `json:"pid"`
 	PPID   uint32 `json:"ppid"`
 	UID    uint32 `json:"uid"`
 	Comm   string `json:"comm"`
 
-	Path  string   `json:"path,omitempty"`  // exec: program; open: file
+	Path  string   `json:"path,omitempty"`  // exec: program; open: file as asked; file_open: as opened
 	Args  []string `json:"args,omitempty"`  // exec: argv[1], argv[2]
 	Flags int32    `json:"flags,omitempty"` // open: O_* flags
 	DFD   int32    `json:"dfd,omitempty"`   // open/execveat: dirfd (AtFDCWD for the cwd)
@@ -68,6 +69,8 @@ func decode(r *tracerEvent) Event {
 		e.Type, e.Ret = "exec_ret", &ret
 	case EvOpen:
 		e.Type, e.Path, e.Flags, e.DFD = "open", cstr(r.Path[:]), r.Flags, r.Dfd
+	case EvFileOpen:
+		e.Type, e.Path, e.Flags = "file_open", cstr(r.Path[:]), r.Flags
 	case EvConnect:
 		e.Type, e.Port = "connect", r.Port
 		if r.Family == 2 {

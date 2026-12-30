@@ -52,6 +52,13 @@ func New() (*Tracer, error) {
 		}
 		t.links = append(t.links, l)
 	}
+	// needs "bpf" in the kernel's LSM list (/sys/kernel/security/lsm; boot with lsm=...,bpf)
+	l, err := link.AttachLSM(link.LSMOptions{Program: t.objs.OnFileOpen})
+	if err != nil {
+		t.Close()
+		return nil, fmt.Errorf("attach lsm/file_open (is bpf in /sys/kernel/security/lsm?): %w", err)
+	}
+	t.links = append(t.links, l)
 	rd, err := ringbuf.NewReader(t.objs.Events)
 	if err != nil {
 		t.Close()

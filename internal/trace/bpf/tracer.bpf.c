@@ -1,20 +1,23 @@
 //go:build ignore
-// Stillsuit's tracer (guide §9, §20.1): execve/execveat, openat and connect from sandbox
-// cgroups only. The cgroup filter runs in the kernel, so events from anything else in the VM
+// Stillsuit's tracer (guide §9, §20.1): execve/execveat, openat, file_open (BPF LSM) and connect
+// from sandbox cgroups only. The cgroup filter runs in the kernel, so events from anything else in the VM
 // never reach user space. Events go out through one ring buffer; drops are counted.
 #include "vmlinux.h"
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_core_read.h>
 #include <bpf/bpf_endian.h>
+#include <bpf/bpf_tracing.h>
 
 #define AF_INET 2
 #define AF_INET6 10
-enum { EV_EXEC = 1, EV_OPEN = 2, EV_CONNECT = 3, EV_EXEC_RET = 4 };
+enum { EV_EXEC = 1, EV_OPEN = 2, EV_CONNECT = 3, EV_EXEC_RET = 4, EV_FILE_OPEN = 5 };
+#define FMODE_WRITE 0x2
+#define FMODE_BACKING (1u << 24) // measured on the lab kernel: set on overlayfs's backing-file opens
 
 struct event {
 	u64 ts_ns, cgroup;
 	u32 type, pid, ppid, uid;
-	s32 flags;   // openat flags; for EV_EXEC_RET the syscall's return value (0 = the exec succeeded)
+	s32 flags;   // openat/file_open flags; for EV_EXEC_RET the syscall's return value (0 = the exec succeeded)
 	s32 dfd;     // openat/execveat dirfd: AT_FDCWD (-100) means a relative path is relative to the cwd
 	u16 family, port;      // connect
 	u8 addr[16];           // IPv4 in the first 4 bytes, or IPv6
@@ -139,6 +142,33 @@ int on_openat(struct trace_event_raw_sys_enter *ctx)
 	e->dfd = (s32)ctx->args[0];
 	bpf_probe_read_user_str(e->path, sizeof(e->path), (const char *)ctx->args[1]);
 	e->flags = (s32)ctx->args[2];
+	bpf_ringbuf_submit(e, 0);
+	return 0;
+}
+
+// BPF LSM file_open (guide §20, day 12): the file the kernel actually opened. The openat tracepoint
+// above reads the path from user memory before the kernel does, so a second thread can swap it
+// in between (TOCTOU, the "Phantom" attack); here the path comes from the kernel's own struct file,
+// resolved to an absolute path (relative paths, dirfds, symlinks, open/openat2/io_uring alike) by
+// bpf_d_path, relative to the opener's root (the container's). It only observes: it always
+// returns 0, so it can never deny an open. Opens that fail before this point (ENOENT, EACCES on
+// the path walk) never reach it; the tracepoint still records those attempts.
+SEC("lsm/file_open")
+int BPF_PROG(on_file_open, struct file *file)
+{
+	// the container's root is overlayfs: each open of an overlay file also opens the real file
+	// below it, which passes this hook a second time. Skip that copy (it doubled the event rate).
+	if (BPF_CORE_READ(file, f_mode) & FMODE_BACKING)
+		return 0;
+	struct event *e = new_event(EV_FILE_OPEN);
+	if (!e)
+		return 0;
+	e->flags = (s32)BPF_CORE_READ(file, f_flags); // O_CREAT/O_TRUNC are still set at this hook
+	if (BPF_CORE_READ(file, f_mode) & FMODE_WRITE)
+		e->flags |= 0x2; // O_RDWR: opened for writing, whatever the flags said
+	e->dfd = -100;
+	if (bpf_d_path(&file->f_path, e->path, sizeof(e->path)) < 0)
+		e->path[0] = 0; // too long for the buffer: user space sees an empty path
 	bpf_ringbuf_submit(e, 0);
 	return 0;
 }

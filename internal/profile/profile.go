@@ -40,7 +40,8 @@ type Counters struct {
 	FailedExec int   `json:"failed_execs"`
 	Processes  int   `json:"processes"`
 	MaxDepth   int   `json:"max_depth"`
-	Opens      int   `json:"opens"`
+	Opens      int   `json:"opens"`      // openat tracepoint: attempts, path as the process passed it
+	FileOpens  int   `json:"file_opens"` // BPF LSM file_open: files actually opened (day 12)
 	Connects   int   `json:"connects"`
 	HTTPBytes  int64 `json:"http_bytes"`
 	DurationMS int64 `json:"duration_ms"`
@@ -150,6 +151,7 @@ func (b *builder) events(file string, c *Counters) error {
 		phase   string // "" until the first phase marker: podman exec / crun setup, dropped
 		execs   = map[uint32]*pending{}
 		parents = map[uint32]uint32{}
+		rels    []string // relative openat writes, for runs without file_open events
 	)
 	err := scanLines(file, func(l string) {
 		var e trace.Event
@@ -186,12 +188,22 @@ func (b *builder) events(file string, c *Counters) error {
 			b.add(Exec, pd.feat)
 		case "open":
 			c.Opens++
+			if r := b.open(phase, e); r != "" {
+				rels = append(rels, r)
+			}
+		case "file_open":
+			c.FileOpens++
 			b.open(phase, e)
 		case "connect":
 			c.Connects++
 			b.add(Connect, phase+" "+connectTarget(e.Addr, e.Port))
 		}
 	})
+	if c.FileOpens == 0 { // recorded before the LSM hook: keep the unresolved relative writes
+		for _, r := range rels {
+			b.add(WriteOutside, r)
+		}
+	}
 	for _, pd := range execs { // no exit event seen (still running at the end): keep
 		if pd != nil {
 			c.Execs++
@@ -241,27 +253,31 @@ func (b *builder) command(s string) string {
 	return strings.Join(f, " ")
 }
 
-func (b *builder) open(phase string, e trace.Event) {
-	rel := !strings.HasPrefix(e.Path, "/")
+// open turns an open into features. The path is absolute for file_open (the BPF LSM hook, day 12)
+// and usually for openat; a relative openat path is returned as a candidate "rel:" write feature,
+// which the caller keeps only for runs recorded without the LSM hook (it can't resolve them).
+func (b *builder) open(phase string, e trace.Event) (rel string) {
+	p := strings.TrimSuffix(e.Path, " (deleted)") // d_path of a file unlinked since
 	write := e.Flags&writeFlags != 0
-	if rel { // relative to the cwd or a dirfd: the base isn't known until the LSM upgrade (day 12)
-		if write && strings.Contains(e.Path, "..") {
-			b.add(WriteOutside, phase+" rel:"+e.Path)
+	if !strings.HasPrefix(p, "/") {
+		if write && strings.Contains(p, "..") {
+			return phase + " rel:" + p
 		}
-		return
+		return ""
 	}
-	p := b.n.Path(e.Path)
+	p = b.n.Path(p)
 	if b.sens != nil && b.sens.Match(p) && !packageManager(e.Comm) {
 		b.add(SensitiveRead, phase+" "+p)
 	}
 	if write {
 		for _, a := range allowedWrite {
 			if strings.HasPrefix(p, a) {
-				return
+				return ""
 			}
 		}
 		b.add(WriteOutside, phase+" "+p)
 	}
+	return ""
 }
 
 // connectTarget names the lab's own addresses; anything else is a hard-coded IP (guide §10.3).
