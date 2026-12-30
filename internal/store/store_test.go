@@ -137,3 +137,27 @@ func TestFinishAndStats(t *testing.T) {
 		t.Fatalf("state %q", v)
 	}
 }
+
+func TestThroughput(t *testing.T) {
+	d := open(t)
+	t0 := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
+	for i, secs := range []int{10, 20, 30, 40, 100} {
+		add(t, d, "p"+string(rune('a'+i)), "1.0.0", 1)
+		j, _ := d.Claim(context.Background())
+		d.Finish(j.ID, Verdict{Tier: "clean", RulesSHA: "x", ReportDir: "/r", Hits: "[]"})
+		start := t0.Add(time.Duration(i) * 30 * time.Minute)
+		d.db.Exec(`UPDATE jobs SET started_at=?, finished_at=? WHERE id=?`, start.Format(time.RFC3339),
+			start.Add(time.Duration(secs)*time.Second).Format(time.RFC3339), j.ID)
+	}
+	d.AddRun(Run{ID: "r1", Ecosystem: "npm", Name: "pa", Version: "1.0.0", Env: "dev", Dir: "/x"})
+	d.AddRun(Run{ID: "r2", Ecosystem: "npm", Name: "pa", Version: "1.0.0", Env: "ci", Dir: "/y", Dropped: 3})
+	tp, err := d.Throughput()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 5 jobs from 10:00:00 to 12:01:40 (2.0278 h); p50 30 s, p95 = the 5th of 5 = 100 s
+	if tp.Done != 5 || tp.P50Secs != 30 || tp.P95Secs != 100 || tp.Runs != 2 || tp.Dropped != 1 ||
+		tp.Hours < 2.027 || tp.Hours > 2.028 {
+		t.Fatalf("%+v", tp)
+	}
+}

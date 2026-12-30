@@ -207,6 +207,27 @@ grep -q "stillsuit-fixture-clean<" <<<"$pg" && ! grep -q "stillsuit-fixtures/cle
 kill $spid; wait $spid 2>/dev/null
 v=$(timeout 5 $B serve -addr 0.0.0.0:18081 2>&1); grep -q "must be a loopback address" <<<"$v" &&
   ok "serve refuses non-loopback addresses" || bad "serve -addr 0.0.0.0: $v"
+
+echo "--- day 9: harness (re-scoring stored diffs, ablations) and GuardDog on the same tarballs (§25.2-25.3)"
+hr=$t/r/npm/@stillsuit-fixtures_beacon/0.9.0-1.0.0; nr=$t/r/npm/@stillsuit-fixtures_exfil-https/none-1.0.1
+python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['risk_score']['label'] and 'results' in d" "$hr/guarddog.json" 2>/dev/null &&
+  ok "GuardDog ran on the decrypted H sample (offline container): $(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['risk_score']['label'])" "$hr/guarddog.json")" ||
+  bad "guarddog.json: $(head -c 200 "$hr/guarddog.json" 2>&1)"
+[ -s "$nr/guarddog.json" ] && [ -s $t/r/pypi/stillsuit-fixture-clean/1.0.0-1.0.1/guarddog.json ] &&
+  ok "GuardDog result stored for N and a PyPI B item" || bad "guarddog.json missing for N or PyPI B"
+python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['old']=='' and d['scripts_added']" "$hr/static-abs.json" 2>/dev/null && [ ! -e "$nr/static-abs.json" ] &&
+  ok "static diff against nothing stored for H (not for N, where it is static.json)" || bad "static-abs.json: $(head -c 200 "$hr/static-abs.json" 2>&1)"
+sc=$($B eval score -db $t/e.db -splits $t/sp 2>&1); scn=$($B eval score -db $t/n.db -splits $t/spn 2>&1)
+grep -qE "^full +100.0% \[[^]]*\] \(1/1\) +1/1 " <<<"$sc" && grep -qE "^full .*0.0% \[0.0.*\(0/1\)" <<<"$sc" &&
+  ok "eval score: full row, dev split (H caught, B clean)" || bad "eval score: $sc"
+[ "$(grep -cE "^(full|static-only|dynamic-only|no-history|no-honeytokens|no-ci|guarddog) " <<<"$sc")" = 7 ] &&
+  ! grep -qE " [1-9][0-9]*$" <<<"$(grep -E "^(full|no-history|guarddog) " <<<"$sc")" &&
+  ok "all 7 table rows scored, none unscored" || bad "rows: $sc"
+[ "$(grep -E "^full " <<<"$scn" | awk '{print $NF}')" = 0 ] &&
+  [ "$(grep -E "^full " <<<"$scn" | cut -c16-)" = "$(grep -E "^no-history " <<<"$scn" | cut -c16-)" ] &&
+  ok "N item: no-history row equals full (it has no baseline)" || bad "N: $scn"
+v=$($B eval score -db $t/e.db -splits $t/sp -split test 2>&1); grep -q "add -final" <<<"$v" &&
+  ok "eval score refuses the test split without -final" || bad "test split scored: $v"
 rm -rf $t
 
 [ $fail = 0 ] && echo "ALL CHECKS PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

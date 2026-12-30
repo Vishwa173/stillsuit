@@ -52,5 +52,9 @@ command -v yara >/dev/null || dnf install -y -q yara
 command -v zip >/dev/null || dnf install -y -q zip   # lab/check.sh builds dataset-style encrypted zips
 [ -x /opt/semgrep/bin/semgrep ] || { python3 -m venv /opt/semgrep && /opt/semgrep/bin/pip install -q semgrep; }
 ln -sf /opt/semgrep/bin/semgrep /usr/local/bin/semgrep
+# the comparison tool (guide §25.3): `stillsuit eval run` runs it on every item's tarball, offline,
+# from Datadog's image (pinned in cmd/stillsuit/evalextra.go; pip can't build it on Python 3.15)
+gd=$(sed -n 's/^var guarddogImage = "\(.*\)"$/\1/p' ../cmd/stillsuit/evalextra.go)
+$P image exists "$gd" || $P pull -q "$gd" >/dev/null
 
 $P ps --format '{{.Names}}\t{{.Status}}\t{{.Networks}}'

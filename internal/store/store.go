@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	_ "modernc.org/sqlite" // pure Go: no cgo in the lab VM build
@@ -420,4 +421,50 @@ func (d *DB) Failures(n int) ([]string, error) {
 		out = append(out, fmt.Sprintf("%s %s@%s (%d attempts): %s", eco, name, ver, a, e))
 	}
 	return out, rows.Err()
+}
+
+// Throughput is the whole database's scanning rate (guide §25.2): for the eval runs and the soak.
+type Throughput struct {
+	Done             int
+	Hours            float64 // first job started -> last job finished
+	JobsPerHour      float64
+	P50Secs, P95Secs float64 // per job, claim to verdict
+	Runs, Dropped    int     // sandbox runs, and those that dropped events
+}
+
+// Throughput measures done jobs and recorded runs.
+func (d *DB) Throughput() (*Throughput, error) {
+	t := &Throughput{}
+	rows, err := d.db.Query(`SELECT round((julianday(finished_at) - julianday(started_at)) * 86400, 1) FROM jobs
+		WHERE state=? AND started_at IS NOT NULL ORDER BY 1`, Done)
+	if err != nil {
+		return nil, err
+	}
+	var secs []float64
+	for rows.Next() {
+		var x float64
+		if err := rows.Scan(&x); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		secs = append(secs, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	t.Done = len(secs)
+	if t.Done > 0 {
+		t.P50Secs = secs[(t.Done-1)/2]
+		t.P95Secs = secs[min(t.Done-1, int(math.Ceil(0.95*float64(t.Done)))-1)]
+		if err := d.db.QueryRow(`SELECT (julianday(max(finished_at)) - julianday(min(started_at))) * 24 FROM jobs
+			WHERE state=? AND started_at IS NOT NULL`, Done).Scan(&t.Hours); err != nil {
+			return nil, err
+		}
+		if t.Hours > 0 {
+			t.JobsPerHour = float64(t.Done) / t.Hours
+		}
+	}
+	err = d.db.QueryRow(`SELECT count(*), coalesce(sum(dropped > 0), 0) FROM runs`).Scan(&t.Runs, &t.Dropped)
+	return t, err
 }

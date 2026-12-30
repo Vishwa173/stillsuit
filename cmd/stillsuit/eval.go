@@ -26,18 +26,21 @@ import (
 //
 //	stillsuit eval run     queue every item of the frozen splits and scan until the queue is empty
 //	stillsuit eval status  progress per set and split; verdicts for the dev split only
+//	stillsuit eval score   the harness: re-score stored diffs under every table configuration
 //
 // Test-split verdicts are stored (the ablations re-score stored profiles) but never printed until
 // `eval status -final`, which belongs to Day 11, after the rules are frozen.
 func evalCmd(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: stillsuit eval run|status [flags]")
+		return errors.New("usage: stillsuit eval run|status|score [flags]")
 	}
 	switch args[0] {
 	case "run":
 		return evalRun(args[1:])
 	case "status":
 		return evalStatus(args[1:])
+	case "score":
+		return evalScore(args[1:])
 	}
 	return fmt.Errorf("unknown eval command %q", args[0])
 }
@@ -191,10 +194,18 @@ func evalJob(p *pipeline.Pipeline, j *store.Job, samples, tmp string, lg *log.Lo
 		oldA.NPM = nil
 	}
 	newA.NPM = nil
+	// before the scan: the decrypted sample is removed when this job returns
+	extras, xerrs := computeExtras(p, oldA, newA)
+	for _, e := range xerrs {
+		lg.Printf("job %d %s: %v", j.ID, it.ID, e)
+	}
 	res, err := p.ScanArtifacts(context.Background(), j, oldA, newA)
 	if err != nil {
 		fail(false, err)
 		return
+	}
+	if err := extras.write(res.ReportDir); err != nil {
+		lg.Printf("job %d %s: write extras: %v", j.ID, it.ID, err)
 	}
 	shown := "scored (test split: hidden until Day 11)"
 	if it.Split == "dev" {
@@ -286,6 +297,11 @@ func evalStatus(args []string) error {
 			}
 		}
 		fmt.Printf("%-3s %-5s %-50s %s\n", k.set, k.split, strings.Join(st, ", "), res)
+	}
+	if t, err := db.Throughput(); err == nil && t.Done > 0 {
+		fmt.Printf("\nthroughput: %d jobs in %.1f h = %.1f jobs/h; per job p50 %.0f s, p95 %.0f s; "+
+			"%d sandbox runs, %d dropped events (%.2f%%)\n", t.Done, t.Hours, t.JobsPerHour, t.P50Secs, t.P95Secs,
+			t.Runs, t.Dropped, 100*float64(t.Dropped)/float64(max(t.Runs, 1)))
 	}
 	if len(errs) > 0 {
 		fmt.Println("\nfailures:")
