@@ -114,6 +114,7 @@ type Row struct {
 	H, HCampaigns, HCampaignsN, HMacro float64
 	HK, HN                             int
 	HInt                               Interval
+	HBoot                              Interval // campaign bootstrap: versions of a campaign aren't independent
 	N                                  Interval
 	NK, NN                             int
 	// B false positives at each threshold
@@ -169,6 +170,11 @@ func Summarise(cfg string, os []Outcome) Row {
 		macro += float64(c[0]) / float64(c[1])
 	}
 	r.HCampaignsN = float64(len(camp))
+	cl := make([][2]int, 0, len(camp))
+	for _, g := range slices.Sorted(maps.Keys(camp)) { // sorted: the same resamples every time
+		cl = append(cl, camp[g])
+	}
+	r.HBoot = ClusterBootstrap(cl, 10000, 1)
 	if len(camp) > 0 {
 		r.HMacro = macro / float64(len(camp))
 	}

@@ -5,6 +5,8 @@ package eval
 import (
 	"fmt"
 	"math"
+	"math/rand/v2"
+	"slices"
 )
 
 // Z95 is the normal quantile for a two-sided 95% interval.
@@ -56,4 +58,34 @@ func RuleOfThree(n int) float64 {
 // String formats as "90.0% [69.9–97.2] (18/20)".
 func (i Interval) String() string {
 	return fmt.Sprintf("%.1f%% [%.1f–%.1f] (%d/%d)", 100*i.P, 100*i.Lo, 100*i.Hi, i.K, i.N)
+}
+
+// ClusterBootstrap is a 95% percentile interval for a proportion whose trials come in clusters
+// ({successes, trials} each): it resamples whole clusters with replacement. Versions of one
+// campaign share a payload, so they are not independent trials, and an interval that treats them
+// as independent (Wilson over versions) is too narrow. The seed makes it reproducible.
+func ClusterBootstrap(clusters [][2]int, iters int, seed uint64) Interval {
+	var k, n int
+	for _, c := range clusters {
+		k, n = k+c[0], n+c[1]
+	}
+	out := Interval{K: k, N: n, Lo: 0, Hi: 1}
+	if n == 0 || len(clusters) == 0 || iters <= 0 {
+		return out
+	}
+	out.P = float64(k) / float64(n)
+	r := rand.New(rand.NewPCG(seed, seed))
+	est := make([]float64, iters)
+	for i := range est {
+		var bk, bn int
+		for range clusters {
+			c := clusters[r.IntN(len(clusters))]
+			bk, bn = bk+c[0], bn+c[1]
+		}
+		est[i] = float64(bk) / float64(bn) // every cluster has trials, so bn > 0
+	}
+	slices.Sort(est)
+	out.Lo = est[int(math.Floor(0.025*float64(iters-1)))]
+	out.Hi = est[int(math.Ceil(0.975*float64(iters-1)))]
+	return out
 }

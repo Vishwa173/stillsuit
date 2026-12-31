@@ -121,6 +121,9 @@ func (p *Pipeline) analyse(ctx context.Context, j *store.Job, oldA, newA *fetch.
 	defer os.RemoveAll(work)
 	sd, err := static.Diff(oldA, newA, work, static.Options{Rules: p.StaticRules, Regs: p.Regs, DepAges: true,
 		Scanners: p.Scanners})
+	if errors.Is(err, fetch.ErrLimit) {
+		return p.Unscannable(j, baseline, fmt.Errorf("static diff: %w", err))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("static diff: %w", err)
 	}
@@ -164,6 +167,26 @@ func (p *Pipeline) analyse(ctx context.Context, j *store.Job, oldA, newA *fetch.
 	}
 	return &Result{Baseline: baseline, ReportDir: dir, Verdict: v}, nil
 }
+
+// Unscannable records a release that is too big to unpack safely (fetch.ErrLimit) as review
+// instead of a failed job. As a failure it would never get a verdict, so padding a malicious
+// release past the extraction limits would skip the scan entirely (fail-open). It has no report
+// dir: nothing was analysed.
+func (p *Pipeline) Unscannable(j *store.Job, baseline string, cause error) (*Result, error) {
+	v := &score.Verdict{Ecosystem: j.Release.Ecosystem, Name: j.Release.Name, Old: baseline, New: j.Release.Version,
+		Tier: score.Review, RulesSHA: p.Rules.SHA, Hits: []score.Hit{{Rule: UnscannableRule, Severity: "medium",
+			Description: "too large to unpack safely, so not analysed: a human should look",
+			Source:      "pipeline", Evidence: []score.Evidence{{Kind: "error", Feature: cause.Error(), Stable: true}}}}}
+	hits, _ := json.Marshal(v.Hits)
+	if err := p.DB.Finish(j.ID, store.Verdict{Tier: v.Tier, RulesSHA: v.RulesSHA, Hits: string(hits)}); err != nil {
+		return nil, err
+	}
+	p.logf("job %d %s: unscannable, review: %v", j.ID, fetch.SpecString(v.Ecosystem, v.Name, v.New), cause)
+	return &Result{Baseline: baseline, Verdict: v}, nil
+}
+
+// UnscannableRule names the hit of a release too big to analyse.
+const UnscannableRule = "UNSCANNABLE"
 
 func (p *Pipeline) logf(format string, a ...any) {
 	if p.Log != nil {

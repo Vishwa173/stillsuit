@@ -176,7 +176,14 @@ func evalJob(p *pipeline.Pipeline, j *store.Job, samples, tmp string, lg *log.Lo
 			return
 		}
 		defer os.RemoveAll(dir)
-		if newA, err = fetch.OpenSample(zip, r.Ecosystem, r.Name, r.Version, dir); err != nil {
+		if newA, err = fetch.OpenSample(zip, r.Ecosystem, r.Name, r.Version, dir); errors.Is(err, fetch.ErrLimit) {
+			if _, err := p.Unscannable(j, it.Baseline, err); err != nil {
+				fail(false, err)
+			} else {
+				lg.Printf("EVAL %s %s %s: unscannable (%v): review", it.ID, r.Ecosystem, r.Name, err)
+			}
+			return
+		} else if err != nil {
 			fail(true, err)
 			return
 		}
@@ -202,6 +209,10 @@ func evalJob(p *pipeline.Pipeline, j *store.Job, samples, tmp string, lg *log.Lo
 	res, err := p.ScanArtifacts(context.Background(), j, oldA, newA)
 	if err != nil {
 		fail(false, err)
+		return
+	}
+	if res.ReportDir == "" { // unscannable: no report dir
+		lg.Printf("EVAL %s %s %s: unscannable: review", it.ID, r.Ecosystem, r.Name)
 		return
 	}
 	if err := extras.write(res.ReportDir); err != nil {

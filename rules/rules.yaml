@@ -16,9 +16,12 @@
 # >= review (or a run dropped events) -> review, else clean. Thresholds are tuned on the dev split
 # only (§25).
 
+# suspicious 8 -> 7 on Day 10 (31 Dec), from a sweep on the dev split only: at 8, 58/83 H, 0/339 B;
+# at 7, 65/83 H, 0/339 B; at 6, 69/83 H, 0/339 B; at 5, the first benign items (2/339). The highest
+# benign dev score is 5; 6 would leave one point of margin over it, 7 leaves two.
 thresholds:
   review: 3
-  suspicious: 8
+  suspicious: 7
 
 rules:
   # ---- critical: one is enough

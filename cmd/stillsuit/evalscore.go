@@ -73,12 +73,25 @@ func evalScore(args []string) error {
 	cfgs := strings.Split(*configs, ",")
 	out := map[string][]eval.Outcome{}
 	missing := map[string]int{}
-	var pending, loadErrs int
+	var pending, notScanned, loadErrs int
 	for _, r := range rows {
 		if r.Split != *split {
 			continue
 		}
-		if r.State != store.Done || r.ReportDir == "" {
+		base := eval.Outcome{Item: r.ID, Set: r.Set, Split: r.Split, Group: groups[r.ID], Eco: r.Eco}
+		// Every item stays in the denominator: one that could not be scanned (a failed job, or one
+		// too big to unpack) is review in every row, as the pipeline would report it, so a miss
+		// can't hide as a failure.
+		if r.State == store.Failed || (r.State == store.Done && r.ReportDir == "") {
+			notScanned++
+			for _, c := range cfgs {
+				o := base
+				o.Tier = score.Review
+				out[c] = append(out[c], o)
+			}
+			continue
+		}
+		if r.State != store.Done {
 			pending++
 			continue
 		}
@@ -88,7 +101,6 @@ func evalScore(args []string) error {
 			loadErrs++
 			continue
 		}
-		base := eval.Outcome{Item: r.ID, Set: r.Set, Split: r.Split, Group: groups[r.ID], Eco: r.Eco}
 		for _, c := range cfgs {
 			o := base
 			if c == eval.GuardDog {
@@ -112,8 +124,8 @@ func evalScore(args []string) error {
 		}
 	}
 
-	fmt.Printf("split %s, rules %s (%s); %d items not done yet, %d unreadable\n\n", *split, *rulesFile,
-		rs.SHA[:12], pending, loadErrs)
+	fmt.Printf("split %s, rules %s (%s); %d not scanned (counted as review), %d not done yet, %d unreadable\n\n",
+		*split, *rulesFile, rs.SHA[:12], notScanned, pending, loadErrs)
 	printTable(os.Stdout, cfgs, out, missing)
 	if *disagree {
 		ds := eval.Disagreements(out[eval.Full], out[eval.GuardDog])
@@ -168,12 +180,16 @@ func exists(f string) bool { _, err := os.Stat(f); return err == nil }
 
 // printTable prints the guide's §25.4 table, with Wilson 95% intervals.
 func printTable(w io.Writer, cfgs []string, out map[string][]eval.Outcome, missing map[string]int) {
-	fmt.Fprintf(w, "%-15s %-30s %-14s %-30s %-30s %-30s %-30s %s\n", "configuration", "recall H (versions)",
-		"H campaigns", "recall N", "FPR B (>= suspicious)", "FPR B (malicious)", "FPR B (>= review)", "unscored")
+	fmt.Fprintf(w, "%-15s %-30s %-18s %-14s %-30s %-30s %-30s %-30s %s\n", "configuration", "recall H (versions)",
+		"H campaign boot.", "H campaigns", "recall N", "FPR B (>= suspicious)", "FPR B (malicious)", "FPR B (>= review)", "unscored")
 	for _, c := range cfgs {
 		r := eval.Summarise(c, out[c])
-		fmt.Fprintf(w, "%-15s %-30s %-14s %-30s %-30s %-30s %-30s %d\n", c,
-			frac(r.HK, r.HN, r.HInt), fmt.Sprintf("%g/%g", r.HCampaigns, r.HCampaignsN),
+		boot := "-"
+		if r.HN > 0 {
+			boot = fmt.Sprintf("[%.1f–%.1f]", 100*r.HBoot.Lo, 100*r.HBoot.Hi)
+		}
+		fmt.Fprintf(w, "%-15s %-30s %-18s %-14s %-30s %-30s %-30s %-30s %d\n", c,
+			frac(r.HK, r.HN, r.HInt), boot, fmt.Sprintf("%g/%g", r.HCampaigns, r.HCampaignsN),
 			frac(r.NK, r.NN, r.N), frac(r.BK, r.BN, r.BSusp), frac(r.BMalK, r.BN, r.BMal),
 			frac(r.BRevK, r.BN, r.BReview), missing[c])
 	}

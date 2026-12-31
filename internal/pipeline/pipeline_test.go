@@ -2,11 +2,15 @@ package pipeline
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Vishwa173/stillsuit/internal/fetch"
+	"github.com/Vishwa173/stillsuit/internal/score"
 
 	"github.com/Vishwa173/stillsuit/internal/store"
 )
@@ -103,5 +107,38 @@ func TestSandboxFilesAndNoBaseline(t *testing.T) {
 	}
 	if !slices.Equal(lines, want) {
 		t.Fatalf("runner args:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+// A release too big to unpack is review, not a failed job (fail-closed: padding a release past the
+// extraction limits must not skip the scan silently).
+func TestUnscannable(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rid, _, err := db.AddRelease(&store.Release{Ecosystem: "npm", Name: "big", Version: "2.0.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jid, _ := db.Enqueue(rid, 1)
+	j, err := db.Start(jid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Pipeline{DB: db, Rules: &score.Rules{SHA: "abc123"}}
+	cause := fmt.Errorf("static diff: %w: a file of 99 bytes", fetch.ErrLimit)
+	res, err := p.Unscannable(j, "1.0.0", cause)
+	if err != nil || res.Verdict.Tier != score.Review || res.ReportDir != "" {
+		t.Fatalf("got %+v, %v", res, err)
+	}
+	info, err := db.Job(jid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.State != store.Done || info.Verdict == nil || info.Verdict.Tier != score.Review ||
+		!strings.Contains(info.Verdict.Hits, UnscannableRule) || !strings.Contains(info.Verdict.Hits, "99 bytes") {
+		t.Fatalf("stored: state %s verdict %+v", info.State, info.Verdict)
 	}
 }
