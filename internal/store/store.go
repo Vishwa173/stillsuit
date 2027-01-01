@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS runs (
   id TEXT PRIMARY KEY,     -- run directory name
   ecosystem TEXT NOT NULL, name TEXT NOT NULL, version TEXT NOT NULL,
   env TEXT NOT NULL, dir TEXT NOT NULL, exit_code INTEGER, duration_ms INTEGER, dropped INTEGER,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  tracer INTEGER NOT NULL DEFAULT 1  -- TracerVersion that recorded it
 );
 CREATE INDEX IF NOT EXISTS runs_version ON runs (ecosystem, name, version, env);
 CREATE TABLE IF NOT EXISTS verdicts (
@@ -76,6 +77,18 @@ func Open(path string) (*DB, error) {
 	if _, err := db.Exec(schema + evalSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("schema: %w", err)
+	}
+	// databases from before runs.tracer: their runs were all recorded by tracer version 1
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('runs') WHERE name='tracer'`).Scan(&n); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("schema: %w", err)
+	}
+	if n == 0 {
+		if _, err := db.Exec(`ALTER TABLE runs ADD COLUMN tracer INTEGER NOT NULL DEFAULT 1`); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("schema: add runs.tracer: %w", err)
+		}
 	}
 	return &DB{db}, nil
 }
@@ -270,21 +283,36 @@ type Run struct {
 	ID, Ecosystem, Name, Version, Env, Dir string
 	Exit                                   int
 	DurationMS, Dropped                    int64
+	Tracer                                 int // TracerVersion; 0 in AddRun means the current one
 }
 
-// AddRun records a finished sandbox run.
+// TracerVersion identifies what the tracer records. Runs are reused as baselines only when they
+// were recorded by the same version: a baseline from an older tracer lacks events the new one sees,
+// and the diff would blame the new release for the tracer upgrade. Bump it whenever the tracer
+// starts recording something new.
+//
+//	1  tracepoints only (exec, openat, connect)
+//	2  + BPF LSM file_open (Day 12)
+const TracerVersion = 2
+
+// AddRun records a finished sandbox run, recorded by the current TracerVersion unless r.Tracer says
+// otherwise.
 func (d *DB) AddRun(r Run) error {
+	if r.Tracer == 0 {
+		r.Tracer = TracerVersion
+	}
 	_, err := d.db.Exec(`INSERT OR REPLACE INTO runs (id, ecosystem, name, version, env, dir, exit_code, duration_ms,
-		dropped, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`, r.ID, r.Ecosystem, r.Name, r.Version, r.Env, r.Dir, r.Exit,
-		r.DurationMS, r.Dropped, now())
+		dropped, created_at, tracer) VALUES (?,?,?,?,?,?,?,?,?,?,?)`, r.ID, r.Ecosystem, r.Name, r.Version, r.Env, r.Dir,
+		r.Exit, r.DurationMS, r.Dropped, now(), r.Tracer)
 	return err
 }
 
-// Runs returns the complete (no dropped events) stored runs of a version in an env, newest first.
+// Runs returns the reusable stored runs of a version in an env, newest first: complete (no dropped
+// events) and recorded by the current TracerVersion.
 func (d *DB) Runs(eco, name, version, env string) ([]Run, error) {
 	rows, err := d.db.Query(`SELECT id, dir, coalesce(exit_code,0), coalesce(duration_ms,0), coalesce(dropped,0)
-		FROM runs WHERE ecosystem=? AND name=? AND version=? AND env=? AND coalesce(dropped,0)=0
-		ORDER BY created_at DESC`, eco, name, version, env)
+		FROM runs WHERE ecosystem=? AND name=? AND version=? AND env=? AND coalesce(dropped,0)=0 AND tracer=?
+		ORDER BY created_at DESC`, eco, name, version, env, TracerVersion)
 	if err != nil {
 		return nil, err
 	}

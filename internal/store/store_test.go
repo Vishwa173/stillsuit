@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -126,6 +127,10 @@ func TestFinishAndStats(t *testing.T) {
 	if runs, _ := d.Runs("npm", "a", "1.0.0", "dev"); len(runs) != 1 || runs[0].ID != "r1" {
 		t.Fatalf("runs with drops must not be reused as baselines: %+v", runs)
 	}
+	d.AddRun(Run{ID: "r0", Ecosystem: "npm", Name: "a", Version: "1.0.0", Env: "dev", Dir: "/old", Tracer: TracerVersion - 1})
+	if runs, _ := d.Runs("npm", "a", "1.0.0", "dev"); len(runs) != 1 || runs[0].ID != "r1" {
+		t.Fatalf("runs from an older tracer must not be reused as baselines: %+v", runs)
+	}
 	if _, err := d.Start(j.ID); err != nil {
 		t.Fatalf("rescan of a done job: %v", err)
 	}
@@ -160,4 +165,38 @@ func TestThroughput(t *testing.T) {
 		tp.Hours < 2.027 || tp.Hours > 2.028 {
 		t.Fatalf("%+v", tp)
 	}
+}
+
+// A database from before runs.tracer gets the column on Open, and its runs count as tracer 1.
+func TestMigrateRunsTracer(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "old.db")
+	raw, err := sql.Open("sqlite", "file:"+f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`CREATE TABLE runs (id TEXT PRIMARY KEY, ecosystem TEXT NOT NULL, name TEXT NOT NULL,
+		version TEXT NOT NULL, env TEXT NOT NULL, dir TEXT NOT NULL, exit_code INTEGER, duration_ms INTEGER,
+		dropped INTEGER, created_at TEXT NOT NULL);
+		INSERT INTO runs VALUES ('old', 'npm', 'a', '1.0.0', 'dev', '/x', 0, 10, 0, '2026-12-26T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+	d, err := Open(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if runs, _ := d.Runs("npm", "a", "1.0.0", "dev"); len(runs) != 0 {
+		t.Fatalf("a pre-migration run was reused: %+v", runs)
+	}
+	d.AddRun(Run{ID: "new", Ecosystem: "npm", Name: "a", Version: "1.0.0", Env: "dev", Dir: "/y"})
+	if runs, _ := d.Runs("npm", "a", "1.0.0", "dev"); len(runs) != 1 || runs[0].ID != "new" {
+		t.Fatalf("runs after migration: %+v", runs)
+	}
+	d.Close()
+	d2, err := Open(f) // second open: the column is already there
+	if err != nil {
+		t.Fatal(err)
+	}
+	d2.Close()
 }

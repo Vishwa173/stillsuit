@@ -218,7 +218,7 @@ python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['risk_scor
 python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['old']=='' and d['scripts_added']" "$hr/static-abs.json" 2>/dev/null && [ ! -e "$nr/static-abs.json" ] &&
   ok "static diff against nothing stored for H (not for N, where it is static.json)" || bad "static-abs.json: $(head -c 200 "$hr/static-abs.json" 2>&1)"
 sc=$($B eval score -db $t/e.db -splits $t/sp 2>&1); scn=$($B eval score -db $t/n.db -splits $t/spn 2>&1)
-grep -qE "^full +100.0% \[[^]]*\] \(1/1\) +1/1 " <<<"$sc" && grep -qE "^full .*0.0% \[0.0.*\(0/1\)" <<<"$sc" &&
+grep -qE "^full +100.0% \[[^]]*\] \(1/1\) +\[100.0–100.0\] +1/1 " <<<"$sc" && grep -qE "^full .*0.0% \[0.0.*\(0/1\)" <<<"$sc" &&
   ok "eval score: full row, dev split (H caught, B clean)" || bad "eval score: $sc"
 [ "$(grep -cE "^(full|static-only|dynamic-only|no-history|no-honeytokens|no-ci|guarddog) " <<<"$sc")" = 7 ] &&
   ! grep -qE " [1-9][0-9]*$" <<<"$(grep -E "^(full|no-history|guarddog) " <<<"$sc")" &&
