@@ -115,3 +115,23 @@ func TestGuardDogTier(t *testing.T) {
 		t.Error("a failed scan must not count as clean")
 	}
 }
+
+func TestInert(t *testing.T) {
+	failed := "npm ERR! 404 Not Found - GET http://registry.lab:4873/gone\nstillsuit: install exit 1\nstillsuit: nothing installed\n"
+	ok := "added 3 packages\nstillsuit: install exit 0\nstillsuit: package x\n"
+	slow := "stillsuit: install exit 124\n"
+	for name, c := range map[string]struct {
+		outs []string
+		want bool
+	}{
+		"all runs failed":   {[]string{failed, failed, failed, failed}, true},
+		"one run installed": {[]string{failed, ok, failed, failed}, false},
+		"timeout ran code":  {[]string{failed, slow}, false},
+		"no install line":   {[]string{"crashed early\n"}, false},
+		"no runs":           {nil, false},
+	} {
+		if got := Inert(c.outs); got != c.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}

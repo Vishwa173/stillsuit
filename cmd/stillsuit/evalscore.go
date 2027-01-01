@@ -35,6 +35,7 @@ func evalScore(args []string) error {
 	configs := fl.String("configs", strings.Join(eval.Configs, ","), "rows of the table")
 	items := fl.String("items", "", "also write every item's tier per configuration as TSV here")
 	disagree := fl.Bool("disagree", false, "list items where full Stillsuit and GuardDog disagree")
+	noInert := fl.Bool("exclude-inert", false, "leave out H and N samples that never installed (eval.Inert)")
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
@@ -74,6 +75,7 @@ func evalScore(args []string) error {
 	out := map[string][]eval.Outcome{}
 	missing := map[string]int{}
 	var pending, notScanned, loadErrs int
+	inertN := map[string]int{}
 	for _, r := range rows {
 		if r.Split != *split {
 			continue
@@ -101,6 +103,17 @@ func evalScore(args []string) error {
 			loadErrs++
 			continue
 		}
+		if r.Set != "B" {
+			if base.Inert, err = inert(db, in.Behaviour.New); err != nil {
+				return err
+			}
+		}
+		if base.Inert {
+			inertN[r.Set]++
+			if *noInert {
+				continue
+			}
+		}
 		for _, c := range cfgs {
 			o := base
 			if c == eval.GuardDog {
@@ -124,8 +137,13 @@ func evalScore(args []string) error {
 		}
 	}
 
-	fmt.Printf("split %s, rules %s (%s); %d not scanned (counted as review), %d not done yet, %d unreadable\n\n",
+	fmt.Printf("split %s, rules %s (%s); %d not scanned (counted as review), %d not done yet, %d unreadable\n",
 		*split, *rulesFile, rs.SHA[:12], notScanned, pending, loadErrs)
+	verb := "included"
+	if *noInert {
+		verb = "excluded"
+	}
+	fmt.Printf("inert (never installed): H %d, N %d, %s\n\n", inertN["H"], inertN["N"], verb)
 	printTable(os.Stdout, cfgs, out, missing)
 	if *disagree {
 		ds := eval.Disagreements(out[eval.Full], out[eval.GuardDog])
@@ -174,6 +192,23 @@ func loadInputs(dir string, cfgs []string) (eval.Inputs, eval.GuardDogResult, er
 		}
 	}
 	return in, gd, nil
+}
+
+// inert reads the new version's run logs and applies eval.Inert.
+func inert(db *store.DB, runs []string) (bool, error) {
+	dirs, err := db.RunDirs(runs)
+	if err != nil {
+		return false, err
+	}
+	var outs []string
+	for _, id := range runs {
+		b, err := os.ReadFile(filepath.Join(dirs[id], "output.log"))
+		if err != nil {
+			return false, nil // no log: can't tell, so not inert
+		}
+		outs = append(outs, string(b))
+	}
+	return eval.Inert(outs), nil
 }
 
 func exists(f string) bool { _, err := os.Stat(f); return err == nil }

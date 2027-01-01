@@ -3,6 +3,7 @@ package eval
 import (
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"sort"
 
@@ -102,6 +103,27 @@ type Outcome struct {
 	Item, Set, Split, Group, Eco string
 	Tier                         string // clean | review | suspicious | malicious (GuardDog: its label, mapped)
 	Score                        float64
+	Inert                        bool // the new version never installed (see Inert)
+}
+
+var reInstallExit = regexp.MustCompile(`(?m)^stillsuit: install exit (\d+)$`)
+
+// Inert reports whether a sample could not act (guide §25.1: "record these as inert and report
+// recall both including and excluding them"), from the new version's run logs (output.log): the
+// install failed in every run, e.g. a dependency removed from the registry. A timeout (124) is not
+// inert: something ran. The definition uses only the install's exit code, never the verdict, so
+// excluding inert samples can't simply drop the misses.
+func Inert(outputs []string) bool {
+	if len(outputs) == 0 {
+		return false
+	}
+	for _, o := range outputs {
+		m := reInstallExit.FindStringSubmatch(o)
+		if m == nil || m[1] == "0" || m[1] == "124" {
+			return false
+		}
+	}
+	return true
 }
 
 // Flagged is the detection threshold (guide §25.2): suspicious or worse.

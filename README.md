@@ -23,27 +23,63 @@ out, leaving changes like "the postinstall script now reads `~/.npmrc` and talks
 
 ## Results
 
-> **Not filled in yet.** The evaluation is running. This table is filled in once, from the test
-> split, after the rules are frozen (`stillsuit eval score -split test -final`).
+Scored **once**, on the held-out test split, with rules frozen after tuning on the dev split
+(rules sha `942c300bb1a6`). Evaluation sets (frozen before tuning, see [eval/splits](eval/splits)):
+**H** = real hijacked versions, each with its benign predecessor as the baseline (test: 193
+versions in 21 campaigns); **N** = new malicious packages with no history (test: 140); **B** =
+benign updates of popular packages (test: 818). Flagged means *suspicious* or worse. Brackets are
+Wilson 95 % intervals; for H versions the second bracket resamples whole campaigns (versions of one
+campaign share a payload, so they aren't independent). The 30 test items that couldn't be scanned
+stay in every row, as the pipeline would report them (*review*).
 
-Evaluation sets (frozen before tuning, see [eval/splits](eval/splits)): **H** = 276 real hijacked
-versions in 35 campaigns, each with its benign predecessor as the baseline; **N** = 200 new
-malicious packages with no history; **B** = 1,169 benign updates of popular packages. Flagged
-means *suspicious* or worse. Brackets are Wilson 95 % intervals.
-
-| Configuration | Recall H (versions) | Recall H (campaigns) | Recall N | FPR B (≥ suspicious) | FPR B (malicious) |
+| Configuration | Recall H (versions) | H campaigns caught | Recall N | FPR B (≥ suspicious) | FPR B (malicious) |
 |---|---|---|---|---|---|
-| Stillsuit (full) | | | | | |
-| Static only | | | | | |
-| Dynamic only | | | | | |
-| No history diff | | | | | |
-| No honeytokens | | | | | |
-| No CI-environment runs | | | | | |
-| [GuardDog](https://github.com/DataDog/guarddog) 3.2.0, same tarballs | | | | | |
+| **Stillsuit (full)** | **59.1 %** [52.0–65.8], campaigns [33.2–82.4] | 13/21 | 35.7 % [28.3–43.9] | **0.2 %** [0.1–0.9] (2/818) | 0.0 % [0.0–0.5] |
+| Static only | 49.7 % [42.8–56.7] | 10/21 | 33.6 % [26.3–41.7] | 0.2 % [0.1–0.9] | 0.0 % |
+| Dynamic only | 10.9 % [7.2–16.1] | 2/21 | 5.0 % [2.4–10.0] | 0.0 % [0.0–0.5] | 0.0 % |
+| No history diff | 46.1 % [39.2–53.2] | 12/21 | 35.7 % [28.3–43.9] | **4.0 %** [2.9–5.6] | 0.0 % |
+| No honeytokens | 59.1 % [52.0–65.8] | 13/21 | 34.3 % [26.9–42.5] | 0.2 % [0.1–0.9] | 0.0 % |
+| No CI-environment runs | 56.0 % [48.9–62.8] | 12/21 | 35.7 % [28.3–43.9] | 0.2 % [0.1–0.9] | 0.0 % |
+| [GuardDog](https://github.com/DataDog/guarddog) 3.2.0, same tarballs | **79.3 %** [73.0–84.4], campaigns [57.9–93.0] | 15/21 | 61.4 % [53.2–69.1] | **7.3 %** [5.7–9.3] (60/817) | 5.1 % [3.8–6.9] |
 
-The ablations each remove one idea and re-score the stored runs, so the table shows what each idea
-is worth. GuardDog is scored by its own risk label at the same threshold. Caveat: most of the
-Datadog dataset was *found* by GuardDog, so the comparison favours it.
+**Inert samples** (the guide's term: samples that can't act any more) are defined without looking
+at verdicts: the new version failed to install in every sandbox run, almost always because a
+dependency has been removed from the registry. 52 of 193 H and 40 of 140 N test items are inert.
+Excluding them: Stillsuit H 51.8 % [43.6–59.9], N 39.0 %; static only H 46.1 %; GuardDog H 73.0 %,
+N 72.0 %. Stillsuit catches inert samples at a *higher* rate than live ones, because static
+analysis carries them.
+
+What the table says:
+
+- **Against GuardDog:** GuardDog catches more (79 % vs 59 % of hijacked versions, 61 % vs 36 % of
+  new packages) but flags **7.3 %** of benign updates as suspicious or worse, against Stillsuit's
+  **0.2 %**. At a few thousand updates a day that is hundreds of alerts against a handful. Caveat:
+  most of the Datadog dataset was *found* by GuardDog, so the comparison favours it. The two
+  disagree on 153 test items; they are complementary.
+- **History is mostly a precision mechanism:** without the baseline diff, recall drops 13 points
+  but false positives rise from 2 to 33 of 818 benign updates (0.2 % → 4.0 %).
+- **Static diffing carries most of the recall;** the sandbox alone catches little (10.9 %), but adds
+  18 hijacked versions static analysis misses. CI-mode runs add 6. Honeytokens changed no H
+  verdict (on the dev split, no hijacked sample touched a planted secret at all).
+- **Three campaigns cause most misses** (55 of the 79 missed versions), each for a different
+  reason: the chalk/debug compromise (Sept 2025) is a browser-only crypto-stealer, so nothing runs
+  under Node and its obfuscated code alone scores *review*; the gluestack / react-native-aria RAT
+  (June 2025) never ran: installing or importing the package failed (checked on one version); the @mastra compromise (June 2026)
+  hid its payload in a newly added look-alike dependency (`easy-day-js`) that did nothing visible
+  in the sandbox (it failed to install in half the runs), and no rule checks a new dependency's name against popular packages.
+- **Dev vs test:** dev recall was 78.3 %, test 59.1 %: the campaign-resampled interval on dev
+  ([46.6–92.8] with 14 campaigns) already said the dev number was that uncertain. The one tuned
+  parameter (suspicious threshold 8 → 7) held up: on test it adds 19 hijacked versions and 35 new
+  packages (at 8: 49.2 % and 10.7 %) for the 2 false positives above, both minified JavaScript
+  bundles in new releases (`@anthropic-ai/claude-agent-sdk`, `mlflow`).
+- **Live:** 24 hours unattended on the real npm and PyPI feeds (3,000 + 1,000 most-downloaded
+  packages): 302 new releases scanned, 0 suspicious, 0 dropped events, no restarts. Of the 6
+  *review* verdicts, 5 were benign noise and 1 was a Stillsuit bug (baselines reused across tracer
+  versions), since fixed.
+
+The evaluation ran with the tracepoint-only tracer (before the BPF LSM hook), and ignores registry
+metadata (publisher, provenance), because removed malicious versions have none. Full numbers, dev
+split and ablations: `stillsuit eval score -split test -final`.
 
 ## How it works
 
@@ -102,7 +138,11 @@ Stated plainly, because a detector is only trustworthy if you know what it misse
 - **Inert samples.** Many real samples call infrastructure that no longer exists, or need
   conditions the sandbox doesn't have; results are reported with and without them.
 - **Runtime-only behaviour.** Stillsuit installs, imports and runs the binaries; a payload deep in a
-  function that only real application code calls is not exercised.
+  function that only real application code calls is not exercised (xrpl's key stealer ran only when
+  a wallet was created). Browser-only payloads (the chalk/debug stealer) never run under Node.
+- **Payloads in new dependencies.** A release that only adds a malicious dependency is judged on the
+  dependency's behaviour at install; if that dependency is gone or fails to install, only "a
+  dependency was added" remains, and there is no look-alike-name check yet.
 - **Detached payloads.** A postinstall that forks a background child and exits ends the run before
   the child acts.
 - **Evasion of the tracer.** File opens are TOCTOU-safe (BPF LSM); exec arguments and connect
